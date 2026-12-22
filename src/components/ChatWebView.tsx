@@ -1,6 +1,7 @@
 import {
   createElement,
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -47,6 +48,42 @@ type ChatWebViewProps = {
   resizeToken: string
   reloadToken?: number
 }
+
+const NON_CHAT_MEDIA_HOSTS = [
+  "spotify.com",
+  "youtube.com",
+  "youtu.be",
+  "tiktok.com",
+  "netflix.com",
+  "twitch.tv",
+  "soundcloud.com",
+  "music.apple.com",
+  "zingmp3.vn",
+  "nhaccuatui.com",
+]
+
+function isNonChatMediaUrl(rawUrl: string): boolean {
+  try {
+    const hostname = new URL(rawUrl).hostname.toLowerCase()
+    return NON_CHAT_MEDIA_HOSTS.some(
+      (host) => hostname === host || hostname.endsWith(`.${host}`),
+    )
+  } catch {
+    return false
+  }
+}
+
+const CLEAN_CHROME_UA = (() => {
+  const fallback =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
+  if (typeof navigator === "undefined" || !navigator.userAgent) return fallback
+  const cleaned = navigator.userAgent
+    .replace(/\(KHTML, like Gecko\)\s+.*?(?=Chrome\/)/i, "(KHTML, like Gecko) ")
+    .replace(/\s*Electron\/[^\s]+/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim()
+  return cleaned.includes("Chrome/") ? cleaned : fallback
+})()
 
 function cleanBidi(text: string): string {
   return String(text || "")
@@ -165,6 +202,12 @@ const ChatWebView = forwardRef<ChatWebViewHandle, ChatWebViewProps>(
     const prevReloadTokenRef = useRef(reloadToken)
     const cssKeyRef = useRef<string | null>(null)
     const cssSyncPromiseRef = useRef<Promise<void>>(Promise.resolve())
+    const onStateChangeRef = useRef(onStateChange)
+    const onNavigationStateChangeRef = useRef(onNavigationStateChange)
+    const enableChatObservers = provider !== "custom" || !isNonChatMediaUrl(url)
+
+    onStateChangeRef.current = onStateChange
+    onNavigationStateChangeRef.current = onNavigationStateChange
 
     const readNavigationState = useCallback((): WebviewNavigationState => {
       const view = viewRef.current
@@ -184,8 +227,8 @@ const ChatWebView = forwardRef<ChatWebViewHandle, ChatWebViewProps>(
     }, [])
 
     const emitNavigationState = useCallback(() => {
-      onNavigationStateChange?.(readNavigationState())
-    }, [onNavigationStateChange, readNavigationState])
+      onNavigationStateChangeRef.current?.(readNavigationState())
+    }, [readNavigationState])
 
     useImperativeHandle(
       ref,
@@ -340,9 +383,10 @@ const ChatWebView = forwardRef<ChatWebViewHandle, ChatWebViewProps>(
   useEffect(() => {
     if (!viewRef.current) return
     const view = viewRef.current
-    bindWebview(view)
+    const unbindZoom = bindWebview(view)
 
     const handleTitleUpdated = (e: any) => {
+      if (!enableChatObservers) return
       const title: string = e.title || ""
       const match =
         title.match(/^[\(\[]\s*(\d+)\+?\s*[\)\]]/) ||
@@ -441,9 +485,11 @@ const ChatWebView = forwardRef<ChatWebViewHandle, ChatWebViewProps>(
     const onDomReady = () => {
       applyAdBlock()
       injectScript(MOUSE_NAV_SCRIPT)
-      injectScript(REALTIME_OBSERVER_SCRIPT)
+      if (enableChatObservers) {
+        injectScript(REALTIME_OBSERVER_SCRIPT)
+        pollUnread()
+      }
       emitNavigationState()
-      pollUnread()
     }
 
     const onDidNavigate = () => {
@@ -460,16 +506,20 @@ const ChatWebView = forwardRef<ChatWebViewHandle, ChatWebViewProps>(
     }
 
     const finish = () => {
-      onStateChange("ready")
+      onStateChangeRef.current("ready")
       triggerGuestResize()
       injectScript(MOUSE_NAV_SCRIPT)
-      injectScript(REALTIME_OBSERVER_SCRIPT)
+      if (enableChatObservers) {
+        injectScript(REALTIME_OBSERVER_SCRIPT)
+        pollUnread()
+      }
       emitNavigationState()
-      pollUnread()
     }
     const fail = () => {
-      onStateChange("failed")
-      desktop()?.reportUnread(provider, 0)
+      onStateChangeRef.current("failed")
+      if (enableChatObservers) {
+        desktop()?.reportUnread(provider, 0)
+      }
     }
 
     view.addEventListener("dom-ready", onDomReady)
@@ -481,6 +531,7 @@ const ChatWebView = forwardRef<ChatWebViewHandle, ChatWebViewProps>(
     view.addEventListener("did-navigate-in-page", onDidNavigateInPage)
 
     return () => {
+      unbindZoom()
       view.removeEventListener("dom-ready", onDomReady)
       view.removeEventListener("did-finish-load", finish)
       view.removeEventListener("did-fail-load", fail)
@@ -490,8 +541,8 @@ const ChatWebView = forwardRef<ChatWebViewHandle, ChatWebViewProps>(
       view.removeEventListener("did-navigate-in-page", onDidNavigateInPage)
     }
   }, [
-    onStateChange,
     provider,
+    enableChatObservers,
     bindWebview,
     triggerGuestResize,
     pollUnread,
@@ -503,11 +554,11 @@ const ChatWebView = forwardRef<ChatWebViewHandle, ChatWebViewProps>(
   ])
 
   useEffect(() => {
-    if (url === "about:blank") return
+    if (url === "about:blank" || !enableChatObservers) return
     pollUnread()
     const timer = window.setInterval(pollUnread, active ? 15000 : 45000)
     return () => window.clearInterval(timer)
-  }, [active, pollUnread, provider, url])
+  }, [active, enableChatObservers, pollUnread, provider, url])
 
   return (
     <div className="relative flex h-full min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
@@ -518,9 +569,8 @@ const ChatWebView = forwardRef<ChatWebViewHandle, ChatWebViewProps>(
         partition: `persist:${provider}`,
         allowpopups: "true",
         webpreferences:
-          "backgroundThrottling=no,contextIsolation=yes,autoplayPolicy=no-user-gesture-required",
-        useragent:
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+          "backgroundThrottling=no,contextIsolation=yes,autoplayPolicy=no-user-gesture-required,plugins=yes",
+        useragent: CLEAN_CHROME_UA,
         style: {
           width: "100%",
           height: "100%",
@@ -540,4 +590,4 @@ const ChatWebView = forwardRef<ChatWebViewHandle, ChatWebViewProps>(
   )
 })
 
-export default ChatWebView
+export default memo(ChatWebView)

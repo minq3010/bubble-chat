@@ -11,9 +11,21 @@ import {
 interface UseWebviewZoomResult {
   zoomBadgeVisible: boolean
   formattedZoomPercent: string
-  bindWebview: (element: HTMLElement | null) => void
+  bindWebview: (element: HTMLElement | null) => () => void
   triggerGuestResize: () => void
 }
+
+const CHAT_LAYOUT_CSS = `
+  html, body {
+    height: 100% !important;
+    overflow: hidden !important;
+  }
+`
+
+const GUEST_RESIZE_SCRIPT = `
+  window.dispatchEvent(new Event('resize'));
+  setTimeout(() => window.dispatchEvent(new Event('resize')), 180);
+`
 
 export function useWebviewZoom(provider?: string): UseWebviewZoomResult {
   const isChatProvider = provider === "messenger" || provider === "zalo"
@@ -22,6 +34,8 @@ export function useWebviewZoom(provider?: string): UseWebviewZoomResult {
   )
   const [zoomBadgeVisible, setZoomBadgeVisible] = useState(false)
   const badgeTimerRef = useRef<number | null>(null)
+  const resizeTimerRef = useRef<number | null>(null)
+  const layoutCssInsertedRef = useRef(false)
   const webviewRef = useRef<HTMLElement | null>(null)
   const zoomFactorRef = useRef(zoomFactor)
 
@@ -55,50 +69,56 @@ export function useWebviewZoom(provider?: string): UseWebviewZoomResult {
     [isChatProvider],
   )
 
+  const ensureChatLayoutCss = useCallback(
+    (
+      view: {
+        insertCSS?: (code: string) => Promise<unknown>
+      } | null,
+    ) => {
+      if (!isChatProvider || !view || layoutCssInsertedRef.current) return
+      if (typeof view.insertCSS !== "function") return
+      layoutCssInsertedRef.current = true
+      try {
+        void view.insertCSS(CHAT_LAYOUT_CSS).catch(() => {
+          layoutCssInsertedRef.current = false
+        })
+      } catch {
+        layoutCssInsertedRef.current = false
+      }
+    },
+    [isChatProvider],
+  )
+
   const triggerGuestResize = useCallback(() => {
     const view = webviewRef.current as {
       executeJavaScript?: (code: string) => Promise<unknown>
-      insertCSS?: (code: string) => Promise<unknown>
       setZoomFactor?: (f: number) => void
     } | null
-    if (view) {
-      if (typeof view.setZoomFactor === "function") {
+    if (!view) return
+
+    if (typeof view.setZoomFactor === "function") {
+      try {
+        view.setZoomFactor(getEffectiveZoom(zoomFactorRef.current))
+      } catch {}
+    }
+
+    if (resizeTimerRef.current !== null) {
+      window.clearTimeout(resizeTimerRef.current)
+    }
+    resizeTimerRef.current = window.setTimeout(() => {
+      resizeTimerRef.current = null
+      const activeView = webviewRef.current as {
+        executeJavaScript?: (code: string) => Promise<unknown>
+      } | null
+      if (activeView && typeof activeView.executeJavaScript === "function") {
         try {
-          view.setZoomFactor(getEffectiveZoom(zoomFactorRef.current))
-        } catch {}
-      }
-      if (typeof view.executeJavaScript === "function") {
-        try {
-          void view
-            .executeJavaScript(
-              `
-              window.dispatchEvent(new Event('resize'));
-              window.dispatchEvent(new UIEvent('resize'));
-              setTimeout(() => window.dispatchEvent(new Event('resize')), 150);
-              setTimeout(() => window.dispatchEvent(new Event('resize')), 450);
-            `,
-            )
-            .catch(() => {})
+          void activeView.executeJavaScript(GUEST_RESIZE_SCRIPT).catch(() => {})
         } catch {
           // The guest page can still be attaching when zoom is applied.
         }
       }
-      if (isChatProvider && typeof view.insertCSS === "function") {
-        try {
-          void view
-            .insertCSS(
-              `
-              html, body {
-                height: 100% !important;
-                overflow: hidden !important;
-              }
-            `,
-            )
-            .catch(() => {})
-        } catch {}
-      }
-    }
-  }, [getEffectiveZoom, isChatProvider])
+    }, 120)
+  }, [getEffectiveZoom])
 
   const applyZoom = useCallback(
     (nextZoom: number) => {
@@ -136,8 +156,9 @@ export function useWebviewZoom(provider?: string): UseWebviewZoomResult {
   const bindWebview = useCallback(
     (element: HTMLElement | null) => {
       webviewRef.current = element
+      layoutCssInsertedRef.current = false
       if (!element) {
-        return
+        return () => {}
       }
 
       const view = element as {
@@ -154,22 +175,13 @@ export function useWebviewZoom(provider?: string): UseWebviewZoomResult {
             // Webview might still be loading contents
           }
         }
-        if (isChatProvider && typeof view.insertCSS === "function") {
-          try {
-            void view
-              .insertCSS(`
-              html, body {
-                height: 100% !important;
-                overflow: hidden !important;
-              }
-            `)
-              .catch(() => {})
-          } catch {}
-        }
+        ensureChatLayoutCss(view)
       }
 
-      element.addEventListener("dom-ready", enforceZoom)
-      element.addEventListener("did-finish-load", enforceZoom)
+      const handleDomReady = () => {
+        layoutCssInsertedRef.current = false
+        enforceZoom()
+      }
 
       const handleBeforeInput = (event: Event) => {
         const inputEvent = event as Event & {
@@ -199,9 +211,20 @@ export function useWebviewZoom(provider?: string): UseWebviewZoomResult {
         }
       }
 
+      element.addEventListener("dom-ready", handleDomReady)
+      element.addEventListener("did-finish-load", enforceZoom)
       element.addEventListener("before-input-event", handleBeforeInput)
+
+      return () => {
+        element.removeEventListener("dom-ready", handleDomReady)
+        element.removeEventListener("did-finish-load", enforceZoom)
+        element.removeEventListener("before-input-event", handleBeforeInput)
+        if (webviewRef.current === element) {
+          webviewRef.current = null
+        }
+      }
     },
-    [applyDirection],
+    [applyDirection, ensureChatLayoutCss, getEffectiveZoom, triggerGuestResize],
   )
 
   useEffect(() => {
@@ -228,6 +251,9 @@ export function useWebviewZoom(provider?: string): UseWebviewZoomResult {
       window.removeEventListener("keydown", handleKeyDown)
       if (badgeTimerRef.current !== null) {
         window.clearTimeout(badgeTimerRef.current)
+      }
+      if (resizeTimerRef.current !== null) {
+        window.clearTimeout(resizeTimerRef.current)
       }
     }
   }, [applyDirection])

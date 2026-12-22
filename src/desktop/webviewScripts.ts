@@ -4,7 +4,7 @@ const CORE_UNREAD_COMPUTE_CODE = `
       const host = (window.location && window.location.hostname ? window.location.hostname : "").toLowerCase();
 
       function isVisible(el) {
-        if (!el) return false;
+        if (!el || !el.isConnected) return false;
         if (el.offsetWidth === 0 && el.offsetHeight === 0) return false;
         if (typeof window.getComputedStyle !== "function") return true;
         const style = window.getComputedStyle(el);
@@ -420,38 +420,52 @@ ${CORE_UNREAD_COMPUTE_CODE}
     };
   } catch {}
 
-  // 2. Watch for title changes
+  // 2. Watch for title changes with MutationObserver (zero idle wakeups)
   try {
-    let curTitle = document.title || "";
-    setInterval(() => {
-      if (document.title !== curTitle) {
-        curTitle = document.title;
+    let titleObserver = null;
+    let observedTitleEl = null;
+    let lastObservedTitle = document.title || "";
+    function onTitleChange() {
+      if (document.title !== lastObservedTitle) {
+        lastObservedTitle = document.title;
         report();
-        if (/^[\\(\\[]\\s*\\d+\\+?\\s*[\\)\\]]/.test(curTitle)) {
+        if (/^[\\(\\[]\\s*\\d+\\+?\\s*[\\)\\]]/.test(lastObservedTitle)) {
           setTimeout(extractAndSendLatestSnippet, 150);
         }
       }
-    }, 800);
+    }
+    function attachTitleObserver() {
+      const titleEl = document.querySelector("title");
+      if (!titleEl || titleEl === observedTitleEl) return;
+      if (titleObserver) titleObserver.disconnect();
+      observedTitleEl = titleEl;
+      titleObserver = new MutationObserver(onTitleChange);
+      titleObserver.observe(titleEl, { childList: true, characterData: true, subtree: true });
+    }
+    attachTitleObserver();
+    if (document.head) {
+      const headObserver = new MutationObserver(attachTitleObserver);
+      headObserver.observe(document.head, { childList: true });
+    }
   } catch {}
 
   // 3. Debounced DOM observer on body to detect chat updates
   try {
     let mutDebounce = null;
+    const isZalo = (window.location.hostname || "").toLowerCase().includes("zalo");
     const domObserver = new MutationObserver(() => {
       if (mutDebounce) return;
       mutDebounce = setTimeout(() => {
         mutDebounce = null;
         report();
-        if ((window.location.hostname || "").toLowerCase().includes("zalo")) {
+        if (isZalo) {
           extractAndSendLatestSnippet();
         }
-      }, 400);
+      }, 750);
     });
     domObserver.observe(document.body || document.documentElement, {
       childList: true,
       subtree: true,
-      characterData: true,
-      attributes: true,
     });
   } catch {}
 
@@ -463,7 +477,7 @@ ${CORE_UNREAD_COMPUTE_CODE}
     setInterval(() => {
       report();
       extractAndSendLatestSnippet();
-    }, 2000);
+    }, 5000);
   }
 
   try {

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Blockify Spotify Smart Auto-Mute",
   "version": "1.0.0",
-  "description": "Smart auto-mute for Spotify Web Player audio ads and hides promotional banners without touching network or playback APIs.",
+  "description": "Neutralizes Spotify Web Player audio ads, auto-mutes detached/DOM ad media elements, and hides promotional banners.",
   "content_scripts": [
     {
       "matches": ["https://open.spotify.com/*"],

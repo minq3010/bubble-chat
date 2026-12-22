@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import ChatPanel from "../components/ChatPanel"
 import type { Provider } from "../components/ChatPanel"
-import SettingsWindow from "../components/SettingsWindow"
-import LockScreen from "../components/LockScreen"
 import { desktop, resetPanelPosition } from "./bridge"
 import { withTransitionSuppression } from "../utils/theme"
 import ResizeHandles from "../components/ResizeHandles"
+
+const SettingsWindow = lazy(() => import("../components/SettingsWindow"))
+const LockScreen = lazy(() => import("../components/LockScreen"))
 
 /** Renderer for the frameless, transparent panel window. */
 export default function PanelWindow() {
@@ -155,18 +156,22 @@ export default function PanelWindow() {
 
           {view === "settings" && !isLocked && (
             <div className="absolute inset-0 z-30 bg-panel">
-              <SettingsWindow
-                onClose={() => {
-                  setView("chat")
-                  desktop()?.openProvider(provider)
-                }}
-              />
+              <Suspense fallback={null}>
+                <SettingsWindow
+                  onClose={() => {
+                    setView("chat")
+                    desktop()?.openProvider(provider)
+                  }}
+                />
+              </Suspense>
             </div>
           )}
 
           {isLocked && (
             <div className="absolute inset-0 z-40 bg-panel">
-              <LockScreen onUnlocked={() => setIsLocked(false)} />
+              <Suspense fallback={null}>
+                <LockScreen onUnlocked={() => setIsLocked(false)} />
+              </Suspense>
             </div>
           )}
         </div>

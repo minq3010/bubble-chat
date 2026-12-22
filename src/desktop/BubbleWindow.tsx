@@ -37,13 +37,18 @@ export default function BubbleWindow() {
   const [isDraggingVisual, setIsDraggingVisual] = useState(false)
 
   const lastClickRef = useRef(0)
+  const lastPosRef = useRef("")
+  const snapSyncTimerRef = useRef<number | null>(null)
 
   const syncBubblePos = useCallback(() => {
     try {
-      localStorage.setItem(
-        "bubble.currentPos",
-        JSON.stringify({ x: window.screenX, y: window.screenY }),
-      )
+      const serialized = JSON.stringify({
+        x: window.screenX,
+        y: window.screenY,
+      })
+      if (serialized === lastPosRef.current) return
+      lastPosRef.current = serialized
+      localStorage.setItem("bubble.currentPos", serialized)
     } catch {}
   }, [])
 
@@ -82,7 +87,6 @@ export default function BubbleWindow() {
       .catch(() => {})
 
     syncBubblePos()
-    const posTimer = setInterval(syncBubblePos, 1500)
 
     const media = window.matchMedia("(prefers-color-scheme: dark)")
     const onMediaChange = (e: MediaQueryListEvent) => {
@@ -150,7 +154,10 @@ export default function BubbleWindow() {
     window.addEventListener("bubble:appearance", onAppearance)
 
     return () => {
-      clearInterval(posTimer)
+      if (snapSyncTimerRef.current !== null) {
+        window.clearTimeout(snapSyncTimerRef.current)
+        snapSyncTimerRef.current = null
+      }
       media.removeEventListener("change", onMediaChange)
       offIpc?.()
       window.removeEventListener("bubble:appearance", onAppearance)
@@ -193,6 +200,10 @@ export default function BubbleWindow() {
       if (distance > 6) {
         if (!isDragging) {
           isDragging = true
+          if (snapSyncTimerRef.current !== null) {
+            window.clearTimeout(snapSyncTimerRef.current)
+            snapSyncTimerRef.current = null
+          }
           setIsDraggingVisual(true)
           desktop()?.bubbleDragStart()
         }
@@ -216,6 +227,13 @@ export default function BubbleWindow() {
         setIsDraggingVisual(false)
         desktop()?.bubbleDragEnd()
         syncBubblePos()
+        if (snapSyncTimerRef.current !== null) {
+          window.clearTimeout(snapSyncTimerRef.current)
+        }
+        snapSyncTimerRef.current = window.setTimeout(() => {
+          snapSyncTimerRef.current = null
+          syncBubblePos()
+        }, 200)
       } else {
         const elapsed = Date.now() - startTime
         if (elapsed < 600) {

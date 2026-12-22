@@ -32,6 +32,10 @@ const {
 } = require("./storage-utils.cjs")
 const { createAdBlockManager } = require("./adblock-manager.cjs")
 const { showWebContextMenu } = require("./context-menu.cjs")
+const {
+  createStateStore,
+  createSpotifyAdMuteController,
+} = require("./runtime-utils.cjs")
 const releaseConfig = require("./release-config.json")
 const ENABLE_TOTP = app.isPackaged
   ? releaseConfig.totp === true
@@ -90,6 +94,9 @@ let showBubbleOnStartup = true
 let rememberPosition = true
 let snapToEdge = true
 let adBlockEnabled = true
+const spotifyAdMute = createSpotifyAdMuteController({
+  isAdBlockEnabled: () => adBlockEnabled,
+})
 let appLanguage = "vi"
 let isStealthHidden = false
 let panelShowTimestamp = 0
@@ -183,22 +190,27 @@ function decryptSecurityPayload(base64Str) {
   }
 }
 
-function readState() {
-  try {
-    const raw = JSON.parse(fs.readFileSync(stateFile, "utf8"))
-    if (!ENABLE_TOTP) return raw || {}
+const stateStore = createStateStore({
+  filePath: stateFile,
+  fs,
+  path,
+  debounceMs: 150,
+  readTransform: (raw) => {
+    if (!ENABLE_TOTP) return raw
     if (raw && typeof raw._sec === "string") {
       const sec = decryptSecurityPayload(raw._sec)
-      if (sec) {
-        return { ...raw, ...sec, _secValid: true }
-      } else {
-        return { ...raw, _secTampered: true }
-      }
+      return sec ? { ...raw, ...sec, _secValid: true } : { ...raw, _secTampered: true }
     }
-    return raw || {}
-  } catch {
-    return {}
-  }
+    return raw
+  },
+})
+
+function flushPendingStateSync() {
+  stateStore.flushSync()
+}
+
+function readState() {
+  return stateStore.read()
 }
 
 function getShadowStorePaths() {
@@ -456,12 +468,10 @@ function writeState(patch) {
   const next = { ...current, ...patch }
 
   if (!ENABLE_TOTP) {
-    try {
-      fs.mkdirSync(path.dirname(stateFile), { recursive: true })
-      fs.writeFileSync(stateFile, JSON.stringify(next, null, 2))
-    } catch {}
-    return next
+    return stateStore.writeAsync(next)
   }
+
+  stateStore.setCached(next)
 
   if (typeof patch.remainingUsageSeconds === "number") {
     remainingUsageSeconds = patch.remainingUsageSeconds
@@ -923,6 +933,7 @@ function createPanel() {
       event.preventDefault()
       openWebContextMenu(guestContents, params, true)
     })
+    spotifyAdMute.attach(guestContents)
   })
   loadRoute(panelWin, "panel")
   panelWin.webContents.on("did-finish-load", () => {
@@ -1553,6 +1564,7 @@ ipcMain.on("settings:snapToEdge", (_e, enabled) => {
 })
 ipcMain.on("settings:adBlock", async (_e, enabled) => {
   adBlockEnabled = Boolean(enabled)
+  if (!adBlockEnabled) spotifyAdMute.restoreAll()
   writeState({ adBlock: adBlockEnabled })
   const applied = await adBlockManager.setEnabled(adBlockEnabled)
   if (panelWin && !panelWin.isDestroyed()) {
@@ -1989,15 +2001,53 @@ app.on("session-created", (ses) => {
 
 app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return
-  await adBlockManager.init(adBlockEnabled)
-  if (app.isPackaged && components) {
+  let shouldRelaunchForWidevine = false
+  const initWidevine = async () => {
+    if (!components || typeof components.whenReady !== "function") return
+    const widevineDir = path.join(app.getPath("userData"), "WidevineCdm")
+    const hasWidevineFiles = () => {
+      try {
+        return fs.existsSync(widevineDir) && fs.readdirSync(widevineDir).length > 0
+      } catch {
+        return false
+      }
+    }
+    const hadWidevineBefore = hasWidevineFiles()
     try {
-      await components.whenReady([components.WIDEVINE_CDM_ID])
-    } catch {
+      await (components.WIDEVINE_CDM_ID
+        ? components.whenReady([components.WIDEVINE_CDM_ID])
+        : components.whenReady())
+      console.info(
+        "[Widevine] Components ready:",
+        typeof components.status === "function" ? components.status() : "ok",
+      )
+      if (
+        process.platform === "linux" &&
+        !hadWidevineBefore &&
+        hasWidevineFiles()
+      ) {
+        if (app.isPackaged && !process.env.BUBBLE_WIDEVINE_RELAUNCHED) {
+          shouldRelaunchForWidevine = true
+          return
+        }
+        console.warn(
+          "[Widevine] First-time Widevine CDM installed on Linux. Please restart the app once to enable DRM playback.",
+        )
+      }
+    } catch (err) {
       console.warn(
-        "[Widevine] CDM is currently unavailable; continuing without DRM",
+        "[Widevine] CDM is currently unavailable; continuing without DRM:",
+        err,
       )
     }
+  }
+  await Promise.all([adBlockManager.init(adBlockEnabled), initWidevine()])
+  if (shouldRelaunchForWidevine) {
+    app.relaunch({
+      env: { ...process.env, BUBBLE_WIDEVINE_RELAUNCHED: "1" },
+    })
+    app.exit(0)
+    return
   }
   ;["persist:messenger", "persist:zalo", "persist:custom"].forEach(
     (partition) => {
@@ -2042,7 +2092,6 @@ app.whenReady().then(async () => {
 
   createBubble()
   createPanel()
-  createToastWindow()
   buildTray()
   if (app.dock) {
     try {
@@ -2068,4 +2117,7 @@ app.on("second-instance", () => {
 
 // Keep running in tray when all windows are closed.
 app.on("window-all-closed", () => {})
-app.on("will-quit", () => globalShortcut.unregisterAll())
+app.on("will-quit", () => {
+  flushPendingStateSync()
+  globalShortcut.unregisterAll()
+})

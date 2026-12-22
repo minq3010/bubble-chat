@@ -3,8 +3,17 @@
 [data-testid="banner-ad"],
 [data-testid="in-app-banner"],
 [data-testid="ad-slot"],
+[data-testid="ad-companion-card"],
 [data-testid="hpto-parent-container"],
+div[data-testid="home-banner"],
+button[title="Upgrade to Premium"],
+button[aria-label="Upgrade to Premium"],
 .sponsor-container,
+.ads-container,
+a[data-context-item-type="ad"],
+[href^="https://adclick.g.doubleclick.net/"],
+div[aria-label="Advertisement"],
+div[aria-label="Quảng cáo"],
 [aria-label="Sponsored"],
 [aria-label="Quảng cáo"] {
   display: none !important;

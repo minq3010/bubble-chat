@@ -10,7 +10,7 @@ importers:
     dependencies:
       '@ghostery/adblocker-electron':
         specifier: ^2.18.2
-        version: 2.18.2(electron@44.2.0(supports-color@10.2.2))
+        version: 2.18.2(electron@https://codeload.github.com/castlabs/electron-releases/tar.gz/3efa9815f90f478b23a41e7784816db8454fee28(supports-color@10.2.2))
       lucide-react:
         specifier: ^1.43.0
         version: 1.43.0(react@19.2.4)
@@ -49,8 +49,8 @@ importers:
         specifier: ^17.4.2
         version: 17.4.2
       electron:
-        specifier: 44.2.0
-        version: 44.2.0(supports-color@10.2.2)
+        specifier: github:castlabs/electron-releases#v44.11.6+wvcus
+        version: https://codeload.github.com/castlabs/electron-releases/tar.gz/3efa9815f90f478b23a41e7784816db8454fee28(supports-color@10.2.2)
       electron-builder:
         specifier: ^26.15.3
         version: 26.15.3(electron-builder-squirrel-windows@26.15.3)(supports-color@10.2.2)
@@ -136,11 +136,13 @@ packages:
 
   '@ghostery/adblocker-electron-preload@2.18.2':
     resolution: {integrity: sha512-l941hNABXsUMx1oqVSHjRMQXWFCmlC/DF8rHBBOH+A0uxLjL6r62Fl6KsL7F4hxlg3dyWrDPEIcKzaxWqRdfOg==}
+    version: 2.18.2
     peerDependencies:
       electron: '>11'
 
   '@ghostery/adblocker-electron@2.18.2':
     resolution: {integrity: sha512-lpPh7EmFLDIW+OyUKaYCUUUHwVfVXpwlwfxzo6Ilc+oH6N+rCTViT08olX4jXsfxezZ6zfyCG5SL9iLBU1wrng==}
+    version: 2.18.2
     peerDependencies:
       electron: '>11'
 
@@ -853,8 +855,9 @@ packages:
     resolution: {integrity: sha512-bO3y10YikuUwUuDUQRM4KfwNkKhnpVO7IPdbsrejwN9/AABJzzTQ4GeHwyzNSrVO+tEH3/Np255a3sVZpZDjvg==}
     engines: {node: '>=8.0.0'}
 
-  electron@44.2.0:
-    resolution: {integrity: sha512-oK1icjhapp3xsUZycO9WZaLmd3hJnA7ieobC4mpdtO1pEN+PPGWpA3m1Mgzzuc1wzSD2Wai4zcH4yfpGJqxFMA==}
+  electron@https://codeload.github.com/castlabs/electron-releases/tar.gz/3efa9815f90f478b23a41e7784816db8454fee28:
+    resolution: {gitHosted: true, integrity: sha512-X+CZpHAvrf96y8myQFkYK3e2uSF0bX7MosI8N6AS7phjZuKn+AD751lLSIq/t02YjL0TkTjK+Mgy93UhlrmQUg==, tarball: https://codeload.github.com/castlabs/electron-releases/tar.gz/3efa9815f90f478b23a41e7784816db8454fee28}
+    version: 44.11.6
     engines: {node: '>= 22.12.0'}
     hasBin: true
 
@@ -1951,16 +1954,16 @@ snapshots:
     dependencies:
       '@ghostery/adblocker-extended-selectors': 2.18.2
 
-  '@ghostery/adblocker-electron-preload@2.18.2(electron@44.2.0(supports-color@10.2.2))':
+  '@ghostery/adblocker-electron-preload@2.18.2(electron@https://codeload.github.com/castlabs/electron-releases/tar.gz/3efa9815f90f478b23a41e7784816db8454fee28(supports-color@10.2.2))':
     dependencies:
       '@ghostery/adblocker-content': 2.18.2
-      electron: 44.2.0(supports-color@10.2.2)
+      electron: https://codeload.github.com/castlabs/electron-releases/tar.gz/3efa9815f90f478b23a41e7784816db8454fee28(supports-color@10.2.2)
 
-  '@ghostery/adblocker-electron@2.18.2(electron@44.2.0(supports-color@10.2.2))':
+  '@ghostery/adblocker-electron@2.18.2(electron@https://codeload.github.com/castlabs/electron-releases/tar.gz/3efa9815f90f478b23a41e7784816db8454fee28(supports-color@10.2.2))':
     dependencies:
       '@ghostery/adblocker': 2.18.2
-      '@ghostery/adblocker-electron-preload': 2.18.2(electron@44.2.0(supports-color@10.2.2))
-      electron: 44.2.0(supports-color@10.2.2)
+      '@ghostery/adblocker-electron-preload': 2.18.2(electron@https://codeload.github.com/castlabs/electron-releases/tar.gz/3efa9815f90f478b23a41e7784816db8454fee28(supports-color@10.2.2))
+      electron: https://codeload.github.com/castlabs/electron-releases/tar.gz/3efa9815f90f478b23a41e7784816db8454fee28(supports-color@10.2.2)
       tldts-experimental: 7.4.16
 
   '@ghostery/adblocker-extended-selectors@2.18.2': {}
@@ -2677,7 +2680,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  electron@44.2.0(supports-color@10.2.2):
+  electron@https://codeload.github.com/castlabs/electron-releases/tar.gz/3efa9815f90f478b23a41e7784816db8454fee28(supports-color@10.2.2):
     dependencies:
       '@electron-internal/extract-zip': 1.0.5
       '@electron/get': 5.1.0(supports-color@10.2.2)

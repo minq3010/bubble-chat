@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useState, useMemo, useRef } from "react"
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import {
   RotateCw,
   LocateFixed,
@@ -17,8 +25,9 @@ import ChatWebView, {
   type ChatWebViewHandle,
   type WebviewNavigationState,
 } from "./ChatWebView"
-import AppSearchModal from "./AppSearchModal"
 import PanelOptionsMenu from "./PanelOptionsMenu"
+
+const AppSearchModal = lazy(() => import("./AppSearchModal"))
 import {
   CHAT_PRESETS,
   defaultMeta,
@@ -153,14 +162,26 @@ export default function ChatPanel({
   })
 
   useEffect(() => {
+    let resizeTimer: number | null = null
     const handleResize = () => {
-      setPanelSize({
-        width: window.innerWidth,
-        height: window.innerHeight,
-      })
+      if (resizeTimer !== null) {
+        window.clearTimeout(resizeTimer)
+      }
+      resizeTimer = window.setTimeout(() => {
+        resizeTimer = null
+        setPanelSize({
+          width: window.innerWidth,
+          height: window.innerHeight,
+        })
+      }, 100)
     }
     window.addEventListener("resize", handleResize)
-    return () => window.removeEventListener("resize", handleResize)
+    return () => {
+      window.removeEventListener("resize", handleResize)
+      if (resizeTimer !== null) {
+        window.clearTimeout(resizeTimer)
+      }
+    }
   }, [])
 
   const isCompact = panelSize.width < 340
@@ -730,10 +751,12 @@ export default function ChatPanel({
         )}
 
         {addModalOpen && (
-          <AppSearchModal
-            onSelect={handleAddTab}
-            onClose={() => setAddModalOpen(false)}
-          />
+          <Suspense fallback={null}>
+            <AppSearchModal
+              onSelect={handleAddTab}
+              onClose={() => setAddModalOpen(false)}
+            />
+          </Suspense>
         )}
 
         {/* Context menu for tabs */}

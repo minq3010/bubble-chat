@@ -15,17 +15,8 @@
     "enforcementMessageViewModel",
   ]
 
-  const JSON_PRUNE_TRIGGERS = [
-    '"adPlacements"',
-    '"playerAds"',
-    '"adSlots"',
-    '"adBreakParams"',
-    '"adBreakHeartbeatParams"',
-    '"adSlotRenderer"',
-    '"promotedSparklesWebRenderer"',
-    '"bkaEnforcementMessageViewModel"',
-    '"enforcementMessageViewModel"',
-  ]
+  const JSON_PRUNE_REGEX =
+    /"(?:adPlacements|playerAds|adSlots|adBreakParams|adBreakHeartbeatParams|adSlotRenderer|promotedSparklesWebRenderer|bkaEnforcementMessageViewModel|enforcementMessageViewModel)"/
 
   const AD_RENDERER_KEYS = [
     "adSlotRenderer",
@@ -139,9 +130,10 @@
       const parsed = originalJsonParse.call(this, text, reviver)
       if (
         typeof text === "string" &&
+        text.length > 64 &&
         parsed &&
         typeof parsed === "object" &&
-        JSON_PRUNE_TRIGGERS.some((token) => text.includes(token))
+        JSON_PRUNE_REGEX.test(text)
       ) {
         return pruneYouTubeAds(parsed)
       }
@@ -184,6 +176,7 @@
   let documentObserver = null
   let userPaused = false
   let scheduledCheck = false
+  let scheduledTimer = null
 
   function isPlayerShowingAd(player) {
     if (!player) return false
@@ -309,12 +302,28 @@
   }
 
   function scheduleHandlePlayerState() {
-    if (scheduledCheck) return
-    scheduledCheck = true
-    queueMicrotask(() => {
-      scheduledCheck = false
+    const isAdActive =
+      observedPlayer &&
+      (observedPlayer.classList.contains("ad-showing") ||
+        observedPlayer.classList.contains("ad-interrupting"))
+    if (isAdActive) {
+      if (scheduledTimer !== null) {
+        clearTimeout(scheduledTimer)
+        scheduledTimer = null
+      }
+      if (scheduledCheck) return
+      scheduledCheck = true
+      queueMicrotask(() => {
+        scheduledCheck = false
+        handlePlayerState()
+      })
+      return
+    }
+    if (scheduledTimer !== null || scheduledCheck) return
+    scheduledTimer = setTimeout(() => {
+      scheduledTimer = null
       handlePlayerState()
-    })
+    }, 100)
   }
 
   function observePlayer(player) {

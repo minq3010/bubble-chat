@@ -24,6 +24,18 @@ export default function SettingsWindow({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     let active = true
+    let timer: ReturnType<typeof setInterval> | null = null
+    let tick: ReturnType<typeof setInterval> | null = null
+    const stopPolling = () => {
+      if (timer !== null) {
+        clearInterval(timer)
+        timer = null
+      }
+      if (tick !== null) {
+        clearInterval(tick)
+        tick = null
+      }
+    }
     const fetchStatus = () => {
       desktop()
         ?.getLockStatus?.()
@@ -31,6 +43,7 @@ export default function SettingsWindow({ onClose }: { onClose: () => void }) {
           if (active) {
             if (res?.enabled === false) {
               setRemainingSeconds(undefined)
+              stopPolling()
             } else if (typeof res?.remainingSeconds === "number") {
               setRemainingSeconds(res.remainingSeconds)
             }
@@ -39,8 +52,8 @@ export default function SettingsWindow({ onClose }: { onClose: () => void }) {
         .catch(() => {})
     }
     fetchStatus()
-    const timer = setInterval(fetchStatus, LOCK_POLL_INTERVAL_MS)
-    const tick = setInterval(() => {
+    timer = setInterval(fetchStatus, LOCK_POLL_INTERVAL_MS)
+    tick = setInterval(() => {
       setRemainingSeconds((prev) => {
         if (typeof prev === "number" && prev > 0) {
           return prev - 1
@@ -59,8 +72,7 @@ export default function SettingsWindow({ onClose }: { onClose: () => void }) {
     })
     return () => {
       active = false
-      clearInterval(timer)
-      clearInterval(tick)
+      stopPolling()
       offLock?.()
     }
   }, [])
