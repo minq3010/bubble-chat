@@ -1,0 +1,11 @@
+[data-testid="billboard-ad"],
+[data-testid="leaderboard-ad"],
+[data-testid="banner-ad"],
+[data-testid="in-app-banner"],
+[data-testid="ad-slot"],
+[data-testid="hpto-parent-container"],
+.sponsor-container,
+[aria-label="Sponsored"],
+[aria-label="Quảng cáo"] {
+  display: none !important;
+}

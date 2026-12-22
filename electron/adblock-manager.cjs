@@ -1,11 +1,29 @@
-const BUNDLED_EXTENSION_NAMES = ["spotify-adblock", "youtube-adblock"]
+const BUNDLED_EXTENSION_NAMES = ["youtube-adblock", "spotify-blockify"]
+
+const ADGUARD_FILTER_LISTS = [
+  "https://filters.adtidy.org/extension/chromium/filters/2_optimized.txt",
+  "https://filters.adtidy.org/extension/chromium/filters/14_optimized.txt",
+]
+
+const ADGUARD_CACHE_FILE = "adguard-engine.bin"
+const FALLBACK_CACHE_FILE = "engine.bin"
 
 const EXTRA_AD_RULES = [
   "||spclient.wg.spotify.com/ads^",
   "||spclient.wg.spotify.com/ad-logic^",
-  "||spclient.wg.spotify.com/gabo-receiver-service^",
   "||adeventtracker.spotify.com^",
-  "||audio-sp-*.spotifycdn.com/*ad*",
+  "@@||audio-sp-*.spotifycdn.com^",
+  "@@||audio-ak-spotify-com.akamaized.net^",
+  "@@||audio4-fa.scdn.co^",
+  "@@||heads-fa.spotify.com^",
+  "@@||spclient.wg.spotify.com/track-playback^",
+  "@@||spclient.wg.spotify.com/connect-state^",
+  "@@||spclient.wg.spotify.com/bootstrap^",
+  "@@||spclient.wg.spotify.com/pathfinder^",
+  "@@||spclient.wg.spotify.com/storage-resolve^",
+  "@@||spclient.wg.spotify.com/melody^",
+  "@@||spclient.wg.spotify.com/gabo-receiver-service^",
+  "@@||api.spotify.com/v1/widevine-license^",
   "||youtube.com/api/stats/ads^",
   "||youtube.com/pagead/*",
   "||youtube.com/ptracking^",
@@ -112,14 +130,29 @@ function createAdBlockManager({ app, session, fs, path }) {
       if (!fs.existsSync(cacheDir)) {
         fs.mkdirSync(cacheDir, { recursive: true })
       }
-      const cachePath = path.join(cacheDir, "engine.bin")
+      const adGuardCachePath = path.join(cacheDir, ADGUARD_CACHE_FILE)
+      const fallbackCachePath = path.join(cacheDir, FALLBACK_CACHE_FILE)
       const { ElectronBlocker, parseFilters } = require("@ghostery/adblocker-electron")
-      adBlocker = await ElectronBlocker.fromPrebuiltAdsAndTracking(fetch, {
-        path: cachePath,
-        read: fs.promises.readFile,
-        write: fs.promises.writeFile,
-      })
-      adBlocker.config.loadCosmeticFilters = false
+      try {
+        adBlocker = await ElectronBlocker.fromLists(
+          fetch,
+          ADGUARD_FILTER_LISTS,
+          { loadCosmeticFilters: false },
+          {
+            path: adGuardCachePath,
+            read: fs.promises.readFile,
+            write: fs.promises.writeFile,
+          },
+        )
+      } catch (adGuardErr) {
+        console.warn("[AdBlocker] AdGuard filter lists unavailable, falling back to prebuilt:", adGuardErr)
+        adBlocker = await ElectronBlocker.fromPrebuiltAdsAndTracking(fetch, {
+          path: fallbackCachePath,
+          read: fs.promises.readFile,
+          write: fs.promises.writeFile,
+        })
+        adBlocker.config.loadCosmeticFilters = false
+      }
 
       try {
         const parsedExtra = parseFilters(EXTRA_AD_RULES.join("\n"))
@@ -171,6 +204,7 @@ function createAdBlockManager({ app, session, fs, path }) {
 
 module.exports = {
   BUNDLED_EXTENSION_NAMES,
+  ADGUARD_FILTER_LISTS,
   EXTRA_AD_RULES,
   resolveExtensionPath,
   createAdBlockManager,

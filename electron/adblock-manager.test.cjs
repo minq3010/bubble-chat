@@ -4,6 +4,7 @@ const fs = require("node:fs")
 const vm = require("node:vm")
 const {
   BUNDLED_EXTENSION_NAMES,
+  ADGUARD_FILTER_LISTS,
   EXTRA_AD_RULES,
   resolveExtensionPath,
   createAdBlockManager,
@@ -11,12 +12,12 @@ const {
 
 // 1. Dev extension path stays inside electron/extensions
 const devPath = resolveExtensionPath({
-  extensionName: "spotify-adblock",
+  extensionName: "youtube-adblock",
   baseDir: "/repo/electron",
   isPackaged: false,
   path,
 })
-assert.equal(devPath, path.join("/repo/electron", "extensions", "spotify-adblock"))
+assert.equal(devPath, path.join("/repo/electron", "extensions", "youtube-adblock"))
 
 // 2. Packaged extension path maps app.asar -> app.asar.unpacked
 const prodBase = path.join("/Applications", "Bubble Chat.app", "Contents", "Resources", "app.asar", "electron")
@@ -29,9 +30,26 @@ const prodPath = resolveExtensionPath({
 assert.ok(prodPath.includes(`app.asar.unpacked${path.sep}`))
 assert.ok(prodPath.endsWith(path.join("extensions", "youtube-adblock")))
 
-// 3. Extra rules include both Spotify and YouTube ad endpoints
+// 3. AdGuard lists, bundled extensions, and Spotify protection rules
+assert.ok(
+  ADGUARD_FILTER_LISTS.some((url) =>
+    url.includes("filters.adtidy.org/extension/chromium/filters/2_optimized.txt"),
+  ),
+)
+assert.ok(ADGUARD_FILTER_LISTS.some((url) => url.includes("14_optimized.txt")))
+assert.deepEqual(BUNDLED_EXTENSION_NAMES, ["youtube-adblock", "spotify-blockify"])
+assert.equal(
+  fs.existsSync(path.join(__dirname, "extensions", "spotify-adblock")),
+  false,
+)
 assert.ok(EXTRA_AD_RULES.some((rule) => rule.includes("spotify.com/ads")))
 assert.ok(EXTRA_AD_RULES.some((rule) => rule.includes("youtube.com/pagead")))
+assert.ok(
+  !EXTRA_AD_RULES.some((rule) => rule.includes("audio-sp-*.spotifycdn.com/*ad*")),
+)
+assert.ok(EXTRA_AD_RULES.includes("@@||audio-sp-*.spotifycdn.com^"))
+assert.ok(EXTRA_AD_RULES.includes("@@||spclient.wg.spotify.com/track-playback^"))
+assert.ok(EXTRA_AD_RULES.includes("@@||api.spotify.com/v1/widevine-license^"))
 
 // 4. Both bundled extensions exist with valid MV3 manifest + MAIN world document_start
 for (const extName of BUNDLED_EXTENSION_NAMES) {
@@ -104,7 +122,7 @@ async function testYouTubeScriptExecution() {
     querySelectorAll: () => [],
     addEventListener: () => {},
   }
-  vm.runInNewContext(ytScript, {
+  const sandbox = {
     window: mockWindow,
     document: mockDocument,
     Response: class FakeResponse {
@@ -122,7 +140,9 @@ async function testYouTubeScriptExecution() {
     queueMicrotask,
     setTimeout,
     clearTimeout,
-  })
+  }
+  const vmContext = vm.createContext(sandbox)
+  vm.runInContext(ytScript, vmContext)
   // Check Response.prototype.json was not patched
   assert.ok(!ytScript.includes("Response.prototype.json ="))
   assert.equal(mockWindow.ytInitialPlayerResponse.adPlacements.length, 0)
@@ -133,6 +153,31 @@ async function testYouTubeScriptExecution() {
   assert.equal(mockWindow.ytInitialData.contents.length, 1)
   assert.equal(mockWindow.ytInitialData.contents[0].videoRenderer.videoId, "ok")
 
+  // Verify JSON.parse patch prunes ad & enforcement fields and leaves normal JSON intact
+  const prunedJson = vm.runInContext(
+    `JSON.parse(${JSON.stringify(
+      JSON.stringify({
+        adPlacements: [{ id: 10 }],
+        playerAds: [{ id: 11 }],
+        bkaEnforcementMessageViewModel: { message: "blocked" },
+        videoDetails: { title: "Song" },
+      }),
+    )})`,
+    vmContext,
+  )
+  assert.equal(prunedJson.adPlacements.length, 0)
+  assert.equal(prunedJson.playerAds.length, 0)
+  assert.equal("bkaEnforcementMessageViewModel" in prunedJson, false)
+  assert.equal(prunedJson.videoDetails.title, "Song")
+
+  const normalJson = vm.runInContext(
+    `JSON.parse(${JSON.stringify(JSON.stringify({ ok: true, count: 42 }))})`,
+    vmContext,
+  )
+  assert.equal(normalJson.ok, true)
+  assert.equal(normalJson.count, 42)
+  assert.equal(Object.keys(normalJson).length, 2)
+
   const res = await mockWindow.fetch("https://www.youtube.com/youtubei/v1/next?key=1")
   const parsed = JSON.parse(res.body)
   assert.equal(parsed.adSlots.length, 0)
@@ -140,110 +185,78 @@ async function testYouTubeScriptExecution() {
   assert.equal(parsed.items[0].videoRenderer.videoId, "keep")
 }
 
-// 6. Verify Spotify content script executes fetch, XHR, and dealer WebSocket handlers
-const spScript = fs.readFileSync(
-  path.join(__dirname, "extensions", "spotify-adblock", "content-main.js"),
+// 5.5 Verify Spotify Blockify Smart Auto-Mute never touches network/playback APIs and toggles mute accurately
+const spBlockifyScript = fs.readFileSync(
+  path.join(__dirname, "extensions", "spotify-blockify", "content-main.js"),
   "utf8",
 )
-assert.ok(spScript.includes("dealer.spotify.com"))
-assert.ok(spScript.includes("is_advertisement"))
-assert.ok(!spScript.includes("this.onreadystatechange("))
-assert.ok(!spScript.includes("this.onload("))
-assert.ok(!spScript.includes("characterData: true"))
-assert.ok(!spScript.includes("setInterval("), "Spotify adblock should not rely on polling intervals")
+assert.ok(!spBlockifyScript.includes("window.fetch ="))
+assert.ok(!spBlockifyScript.includes("XMLHttpRequest"))
+assert.ok(!spBlockifyScript.includes("WebSocket"))
+assert.ok(!spBlockifyScript.includes("currentTime"))
+assert.ok(!spBlockifyScript.includes("ad-slot"))
+assert.ok(!spBlockifyScript.includes("setInterval("))
 
-async function testSpotifyScriptExecution() {
-  const media = { muted: false, volume: 0.8, duration: 30, currentTime: 5 }
-  let wsMessageHandler = null
-  let skipClicked = false
-  const skipButton = {
-    disabled: false,
-    getAttribute: () => "false",
-    click: () => {
-      skipClicked = true
-    },
-  }
-  class FakeWebSocket {
-    constructor(url) {
-      this.url = url
+async function testSpotifyBlockifyExecution() {
+  const createHarness = (initialMuted) => {
+    const media = { muted: initialMuted }
+    const observerCallbacks = []
+    const pendingTimers = []
+    const mockDocument = {
+      title: "Shape of You • Ed Sheeran",
+      body: {},
+      querySelector: (sel) => (sel === "title" ? {} : null),
+      querySelectorAll: (sel) => (sel === "audio, video" ? [media] : []),
+      addEventListener: () => {},
     }
-    addEventListener(type, cb) {
-      if (type === "message") wsMessageHandler = cb
-    }
-  }
-  FakeWebSocket.CONNECTING = 0
-  FakeWebSocket.OPEN = 1
-  FakeWebSocket.CLOSING = 2
-  FakeWebSocket.CLOSED = 3
-
-  const mockWindow = {
-    WebSocket: FakeWebSocket,
-    fetch: async () => ({
-      status: 200,
-      statusText: "OK",
-      headers: new Headers({ "content-type": "application/json" }),
-      clone() {
-        return {
-          json: async () => ({
-            ads: [{ id: 1 }],
-            has_ads: true,
-            disable_ads: false,
-            ad_break: { id: "x" },
-            track: { name: "Real song" },
-          }),
+    const sandbox = {
+      window: {},
+      document: mockDocument,
+      MutationObserver: class {
+        constructor(cb) {
+          observerCallbacks.push(cb)
         }
+        observe() {}
+        disconnect() {}
       },
-    }),
-  }
-  const mockDocument = {
-    body: null,
-    querySelector: (sel) =>
-      sel === '[data-testid="control-button-skip-forward"]' ? skipButton : null,
-    querySelectorAll: (sel) => (sel === "audio, video" ? [media] : []),
-    addEventListener: () => {},
-  }
-  vm.runInNewContext(spScript, {
-    window: mockWindow,
-    document: mockDocument,
-    Response: class FakeResponse {
-      constructor(body, init) {
-        this.body = body
-        this.init = init
+      setTimeout: (fn) => {
+        pendingTimers.push(fn)
+        return pendingTimers.length
+      },
+      clearTimeout,
+    }
+    vm.runInNewContext(spBlockifyScript, sandbox)
+    const notify = () => {
+      for (const cb of observerCallbacks) cb()
+      while (pendingTimers.length > 0) {
+        const fn = pendingTimers.shift()
+        fn()
       }
-    },
-    Headers,
-    MutationObserver: class {
-      observe() {}
-      disconnect() {}
-    },
-    queueMicrotask,
-    setTimeout,
-    clearTimeout,
-  })
+    }
+    return { media, mockDocument, notify }
+  }
 
-  const adRes = await mockWindow.fetch("https://spclient.wg.spotify.com/ads/v1/fetch")
-  assert.equal(adRes.body, "{}")
+  // Normal unmuted user flow
+  const h1 = createHarness(false)
+  assert.equal(h1.media.muted, false)
+  h1.mockDocument.title = "Advertisement • Spotify"
+  h1.notify()
+  assert.equal(h1.media.muted, true)
+  h1.mockDocument.title = "Blinding Lights • The Weeknd"
+  h1.notify()
+  assert.equal(h1.media.muted, false)
 
-  const jsonRes = await mockWindow.fetch("https://spclient.wg.spotify.com/track-playback/v1/state")
-  const sanitized = JSON.parse(jsonRes.body)
-  assert.equal(sanitized.ads.length, 0)
-  assert.equal(sanitized.has_ads, false)
-  assert.equal(sanitized.disable_ads, true)
-  assert.equal("ad_break" in sanitized, false)
-  assert.equal(sanitized.track.name, "Real song")
-
-  new mockWindow.WebSocket("wss://dealer.spotify.com/?access_token=test")
-  assert.equal(typeof wsMessageHandler, "function")
-  wsMessageHandler({
-    data: JSON.stringify({
-      payloads: [{ track: { metadata: { is_advertisement: "true" } } }],
-    }),
-  })
-  assert.equal(media.muted, true)
-  assert.equal(skipClicked, true)
+  // User who already muted before the ad stays muted after the ad
+  const h2 = createHarness(true)
+  h2.mockDocument.title = "Quảng cáo • Spotify"
+  h2.notify()
+  assert.equal(h2.media.muted, true)
+  h2.mockDocument.title = "Nơi Này Có Anh • Sơn Tùng M-TP"
+  h2.notify()
+  assert.equal(h2.media.muted, true)
 }
 
-// 7. Verify createAdBlockManager avoids duplicate loads and serializes rapid toggles
+// 6. Verify createAdBlockManager avoids duplicate loads and serializes rapid toggles
 async function testAdBlockManagerQueue() {
   const loadedIds = new Map()
   let loadCalls = 0
@@ -289,7 +302,7 @@ async function testAdBlockManagerQueue() {
   assert.equal(loadedIds.size, 0)
   assert.ok(removeCalls >= BUNDLED_EXTENSION_NAMES.length)
   await testYouTubeScriptExecution()
-  await testSpotifyScriptExecution()
+  await testSpotifyBlockifyExecution()
   console.log("adblock-manager tests passed")
 }
 

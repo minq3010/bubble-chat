@@ -11,6 +11,20 @@
     "adSlots",
     "adBreakHeartbeatParams",
     "adBreakParams",
+    "bkaEnforcementMessageViewModel",
+    "enforcementMessageViewModel",
+  ]
+
+  const JSON_PRUNE_TRIGGERS = [
+    '"adPlacements"',
+    '"playerAds"',
+    '"adSlots"',
+    '"adBreakParams"',
+    '"adBreakHeartbeatParams"',
+    '"adSlotRenderer"',
+    '"promotedSparklesWebRenderer"',
+    '"bkaEnforcementMessageViewModel"',
+    '"enforcementMessageViewModel"',
   ]
 
   const AD_RENDERER_KEYS = [
@@ -118,6 +132,23 @@
     } catch {}
   }
 
+  function installJsonPrunePatch() {
+    if (typeof JSON?.parse !== "function") return
+    const originalJsonParse = JSON.parse
+    JSON.parse = function patchedYouTubeJsonParse(text, reviver) {
+      const parsed = originalJsonParse.call(this, text, reviver)
+      if (
+        typeof text === "string" &&
+        parsed &&
+        typeof parsed === "object" &&
+        JSON_PRUNE_TRIGGERS.some((token) => text.includes(token))
+      ) {
+        return pruneYouTubeAds(parsed)
+      }
+      return parsed
+    }
+  }
+
   function installNetworkPatches() {
     if (typeof window.fetch !== "function") return
     const originalFetch = window.fetch.bind(window)
@@ -168,15 +199,13 @@
   }
 
   function clickSkipButtons() {
-    for (let i = 0; i < SKIP_BUTTON_SELECTORS.length; i += 1) {
-      const buttons = document.querySelectorAll(SKIP_BUTTON_SELECTORS[i])
-      for (let j = 0; j < buttons.length; j += 1) {
-        const button = buttons[j]
-        if (button && typeof button.click === "function") {
-          try {
-            button.click()
-          } catch {}
-        }
+    const buttons = document.querySelectorAll(SKIP_BUTTON_SELECTORS.join(","))
+    for (let i = 0; i < buttons.length; i += 1) {
+      const button = buttons[i]
+      if (button && typeof button.click === "function") {
+        try {
+          button.click()
+        } catch {}
       }
     }
   }
@@ -381,6 +410,7 @@
 
   trapGlobalPayload("ytInitialPlayerResponse")
   trapGlobalPayload("ytInitialData")
+  installJsonPrunePatch()
   installNetworkPatches()
   startDomObservers()
 })()

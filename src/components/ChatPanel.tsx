@@ -1,12 +1,8 @@
 import { useCallback, useEffect, useState, useMemo, useRef } from "react"
 import {
   RotateCw,
-  RotateCcw,
   LocateFixed,
   ExternalLink,
-  Minus,
-  MoreHorizontal,
-  Settings2,
   AlertTriangle,
   Globe,
   Plus,
@@ -22,6 +18,7 @@ import ChatWebView, {
   type WebviewNavigationState,
 } from "./ChatWebView"
 import AppSearchModal from "./AppSearchModal"
+import PanelOptionsMenu from "./PanelOptionsMenu"
 import {
   CHAT_PRESETS,
   defaultMeta,
@@ -597,114 +594,25 @@ export default function ChatPanel({
             </>
           )}
 
-          {/* Options menu */}
-          <div className="relative">
-            <button
-              ref={menuButtonRef}
-              onClick={() => setMenuOpen((open) => !open)}
-              title={t("options")}
-              aria-label={t("options")}
-              className="flex h-5 w-5 items-center justify-center rounded-md text-muted-foreground transition-all hover:bg-muted hover:text-foreground active:scale-95 cursor-pointer no-drag"
-            >
-              <MoreHorizontal size={13} />
-            </button>
-            {menuOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-20 bg-transparent no-drag"
-                  onMouseDown={(e) => {
-                    e.stopPropagation()
-                    setMenuOpen(false)
-                  }}
-                  onTouchStart={(e) => {
-                    e.stopPropagation()
-                    setMenuOpen(false)
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setMenuOpen(false)
-                  }}
-                />
-                <div
-                  ref={menuContainerRef}
-                  className="absolute right-0 top-8 z-30 w-[200px] rounded-xl border border-border bg-card p-1 shadow-e3 animate-scale-in stagger-children no-drag"
-                >
-                  <button
-                    onClick={() => {
-                      reload()
-                      setMenuOpen(false)
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium transition-colors hover:bg-muted cursor-pointer animate-fade-in"
-                  >
-                    <RotateCw size={15} className="text-muted-foreground" />{" "}
-                    {t("reload")}
-                  </button>
-                  <button
-                    onClick={() => {
-                      openExternal()
-                      setMenuOpen(false)
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium transition-colors hover:bg-muted cursor-pointer animate-fade-in"
-                  >
-                    <ExternalLink size={15} className="text-muted-foreground" />{" "}
-                    {t("openInBrowser")}
-                  </button>
-                  {customTab && (
-                    <button
-                      onClick={() => {
-                        setMenuOpen(false)
-                        handleRemoveTab()
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium text-danger transition-colors hover:bg-danger/10 cursor-pointer animate-fade-in"
-                    >
-                      <Trash2 size={15} />{" "}
-                      {t("removeCustomTab", { name: customTab.name })}
-                    </button>
-                  )}
-                  <button
-                    onClick={() => {
-                      setMenuOpen(false)
-                      desktop()?.openProvider("settings")
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium transition-colors hover:bg-muted cursor-pointer animate-fade-in"
-                  >
-                    <Settings2 size={15} className="text-muted-foreground" />{" "}
-                    {t("openSettings")}
-                  </button>
-                  <button
-                    onClick={() => {
-                      setMenuOpen(false)
-                      resetPanelPosition()
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium transition-colors hover:bg-muted cursor-pointer animate-fade-in"
-                  >
-                    <LocateFixed size={15} className="text-muted-foreground" />{" "}
-                    {t("resetPanelPosition")}
-                  </button>
-                  <button
-                    onClick={() => {
-                      setMenuOpen(false)
-                      resetPanelSize()
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium transition-colors hover:bg-muted cursor-pointer animate-fade-in"
-                  >
-                    <RotateCcw size={15} className="text-muted-foreground" />{" "}
-                    {t("resetPanelSize")}
-                  </button>
-                  <div className="my-0.5 mx-2 h-px bg-border/50" />
-                  <button
-                    onClick={() => {
-                      desktop()?.collapsePanel()
-                      setMenuOpen(false)
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium text-danger transition-colors hover:bg-danger/10 cursor-pointer animate-fade-in"
-                  >
-                    <Minus size={15} /> {t("collapsePanel")}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+          <PanelOptionsMenu
+            open={menuOpen}
+            onToggle={() => setMenuOpen((open) => !open)}
+            onClose={() => setMenuOpen(false)}
+            buttonRef={menuButtonRef}
+            containerRef={menuContainerRef}
+            isWide={isWide}
+            customTab={customTab}
+            onReload={() => reload()}
+            onOpenExternal={() => openExternal()}
+            onOpenAppSearch={() => setAddModalOpen(true)}
+            onRemoveCustomTab={handleRemoveTab}
+            onResetLayout={() => {
+              resetPanelPosition()
+              resetPanelSize()
+            }}
+            onOpenSettings={() => desktop()?.openProvider("settings")}
+            onCollapse={() => desktop()?.collapsePanel()}
+          />
         </div>
       </div>
 

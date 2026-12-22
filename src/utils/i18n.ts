@@ -17,6 +17,19 @@ export const translations = {
     tabAppearance: "Giao diện",
     tabStorage: "Bộ nhớ",
     tabAbout: "Giới thiệu",
+    menuCurrentPage: "Trang hiện tại",
+    menuQuickControls: "Tiện ích nhanh",
+    resetPanelLayout: "Đặt lại vị trí & kích thước",
+    adBlockShort: "Chặn quảng cáo",
+    statusOn: "Bật",
+    statusOff: "Tắt",
+    closeOnBlurDesc:
+      "Tự thu gọn bảng chat khi bạn nhấp chuột sang ứng dụng khác.",
+    appearancePreview: "Xem trước bong bóng",
+    resetAppearance: "Mặc định",
+    bubbleOpacityDesc: "Áp dụng cho cả bong bóng nổi và khung chat.",
+    confirmDelete: "Xác nhận xóa",
+    shortcutsSummary: "{count} phím tắt khả dụng",
     panelResetGroup: "Vị trí & Kích thước",
     panelResetDesc: "Khôi phục bảng chat về vị trí hoặc kích thước mặc định.",
     resetPosBtn: "Đặt lại vị trí",
@@ -125,7 +138,7 @@ export const translations = {
     contentAndAds: "Nội dung & Quảng cáo",
     blockAds: "Chặn quảng cáo (YouTube & Spotify)",
     blockAdsDesc:
-      "Tự động bỏ qua quảng cáo video, tắt tiếng giật mình và ẩn banner.",
+      "Chặn quảng cáo YouTube bằng bộ lọc AdGuard và tự tắt tiếng quảng cáo Spotify (Blockify).",
     storageAndCache: "Lưu trữ & Bộ nhớ",
     storageNotice:
       "Các phiên đăng nhập được lưu an toàn trong vùng lưu trữ riêng biệt của Chromium. Bubble Chat không bao giờ lưu trữ mật khẩu của bạn.",
@@ -244,6 +257,19 @@ export const translations = {
     tabAppearance: "Appearance",
     tabStorage: "Storage",
     tabAbout: "About",
+    menuCurrentPage: "Current tab",
+    menuQuickControls: "Quick controls",
+    resetPanelLayout: "Reset position & size",
+    adBlockShort: "Ad blocker",
+    statusOn: "On",
+    statusOff: "Off",
+    closeOnBlurDesc:
+      "Automatically hide the panel when clicking another app.",
+    appearancePreview: "Bubble preview",
+    resetAppearance: "Reset",
+    bubbleOpacityDesc: "Applies to both the floating bubble and chat panel.",
+    confirmDelete: "Confirm",
+    shortcutsSummary: "{count} shortcuts available",
     panelResetGroup: "Position & Size",
     panelResetDesc: "Reset panel to default position or dimensions.",
     resetPosBtn: "Reset position",
@@ -350,7 +376,8 @@ export const translations = {
     // Privacy & Ads
     contentAndAds: "Content & Ads",
     blockAds: "Block ads (YouTube & Spotify)",
-    blockAdsDesc: "Auto-skip video ads, mute ad bursts, and remove banners.",
+    blockAdsDesc:
+      "Blocks YouTube ads with AdGuard filters and auto-mutes Spotify audio ads (Blockify).",
     storageAndCache: "Storage & Cache",
     storageNotice:
       "Login sessions are safely kept inside isolated Chromium storage. Bubble never reads or stores passwords.",

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Blockify Spotify AdBlocker",
+  "name": "Blockify Spotify Smart Auto-Mute",
   "version": "1.0.0",
-  "description": "Blocks Spotify Web Player audio ads, ad requests, and promotional banners inside Bubble Chat.",
+  "description": "Smart auto-mute for Spotify Web Player audio ads and hides promotional banners without touching network or playback APIs.",
   "content_scripts": [
     {
       "matches": ["https://open.spotify.com/*"],
