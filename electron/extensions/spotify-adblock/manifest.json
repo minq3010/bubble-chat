@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Blockify Spotify AdBlocker",
+  "version": "1.0.0",
+  "description": "Blocks Spotify Web Player audio ads, ad requests, and promotional banners inside Bubble Chat.",
+  "content_scripts": [
+    {
+      "matches": ["https://open.spotify.com/*"],
+      "js": ["content-main.js"],
+      "css": ["styles.css"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ]
+}

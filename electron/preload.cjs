@@ -47,7 +47,19 @@ contextBridge.exposeInMainWorld("desktop", {
   setRememberPosition: (enabled) =>
     ipcRenderer.send("settings:rememberPosition", enabled),
   setSnapToEdge: (enabled) => ipcRenderer.send("settings:snapToEdge", enabled),
+  setAdBlock: (enabled) => ipcRenderer.send("settings:adBlock", enabled),
+  onAdBlockChange: (cb) => {
+    const handler = (_e, enabled) => cb(Boolean(enabled))
+    ipcRenderer.on("settings:adBlock", handler)
+    return () => ipcRenderer.removeListener("settings:adBlock", handler)
+  },
+  setLanguage: (lang) => ipcRenderer.send("settings:language", lang),
   setPerformanceMode: (mode) => ipcRenderer.send("settings:performance", mode),
+  onPanelShortcut: (cb) => {
+    const handler = (_e, payload) => cb(payload)
+    ipcRenderer.on("panel:shortcut", handler)
+    return () => ipcRenderer.removeListener("panel:shortcut", handler)
+  },
   reportUnread: (provider, count) =>
     ipcRenderer.send("notifications:unread", provider, count),
   onUnread: (cb) => {

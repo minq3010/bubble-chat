@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Bubble YouTube AdBlocker",
+  "version": "1.0.0",
+  "description": "Blocks YouTube ads early at document_start by pruning player payloads and hiding ad renderers.",
+  "content_scripts": [
+    {
+      "matches": ["https://*.youtube.com/*", "https://youtu.be/*"],
+      "js": ["content-main.js"],
+      "css": ["styles.css"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ]
+}

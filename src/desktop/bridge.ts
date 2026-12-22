@@ -77,6 +77,11 @@ export type IncomingNotification = {
   theme?: string
 }
 
+export type PanelShortcutPayload =
+  | { action: "switch-tab"; index?: number; delta?: number }
+  | { action: "nav-back" }
+  | { action: "nav-forward" }
+
 export type DesktopBridge = {
   isElectron: true
   platform?: string
@@ -122,7 +127,11 @@ export type DesktopBridge = {
   setShowBubbleOnStartup: (enabled: boolean) => void
   setRememberPosition: (enabled: boolean) => void
   setSnapToEdge: (enabled: boolean) => void
+  setAdBlock?: (enabled: boolean) => void
+  onAdBlockChange?: (cb: (enabled: boolean) => void) => () => void
+  setLanguage?: (lang: "vi" | "en") => void
   setPerformanceMode: (mode: string) => void
+  onPanelShortcut?: (cb: (payload: PanelShortcutPayload) => void) => () => void
   reportUnread: (
     provider: "messenger" | "zalo" | "custom",
     count: number,

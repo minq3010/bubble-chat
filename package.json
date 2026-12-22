@@ -19,6 +19,8 @@
     "test:storage": "node electron/storage-utils.test.cjs",
     "test:totp": "node electron/totp-utils.test.cjs",
     "test:notification": "node electron/notification-utils.test.cjs",
+    "test:adblock": "node electron/adblock-manager.test.cjs",
+    "test:context-menu": "node electron/context-menu.test.cjs",
     "electron": "cross-env ELECTRON_RUN_AS_NODE= electron .",
     "electron:dev": "concurrently -k -n vite,electron \"vite --host 0.0.0.0 --port 8443\" \"wait-on tcp:8443 && cross-env ELECTRON_RUN_AS_NODE= VITE_DEV_URL=http://localhost:8443 electron .\"",
     "build:mac": "cross-env ELECTRON=1 vite build && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --publish never",
@@ -35,6 +37,9 @@
       "dist/**/*",
       "electron/**/*",
       "!electron/totp-secret.json"
+    ],
+    "asarUnpack": [
+      "electron/extensions/**/*"
     ],
     "directories": {
       "output": "release"

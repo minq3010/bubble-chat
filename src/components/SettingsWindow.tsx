@@ -112,6 +112,7 @@ function ToggleRow({
       if (settingKey === "rememberPosition")
         desktop()?.setRememberPosition(next)
       if (settingKey === "snapToEdge") desktop()?.setSnapToEdge(next)
+      if (settingKey === "adBlock") desktop()?.setAdBlock?.(next)
       if (settingKey === "bubbleNotification")
         desktop()?.setBubbleNotification?.(next)
       if (settingKey === "bubbleShowMessagePreview")
@@ -349,9 +350,17 @@ function GeneralPane() {
       <Group title={t("shortcuts")}>
         <div className="divide-y divide-border/40 py-0.5 text-[11.5px]">
           <div className="flex items-center justify-between py-2">
-            <span className="text-muted-foreground">{t("togglePanel")}</span>
+            <span className="text-muted-foreground">
+              {t("toggleBubblePanel")}
+            </span>
             <kbd className="rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground/80">
               {isMac ? "⌥ ⌘ B" : "Alt + Ctrl + B"}
+            </kbd>
+          </div>
+          <div className="flex items-center justify-between py-2">
+            <span className="text-muted-foreground">{t("bossKeyHideAll")}</span>
+            <kbd className="rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground/80">
+              {isMac ? "⌥ ⌘ H" : "Alt + Ctrl + H"}
             </kbd>
           </div>
           <div className="flex items-center justify-between py-2">
@@ -364,6 +373,22 @@ function GeneralPane() {
             <span className="text-muted-foreground">{t("openZalo")}</span>
             <kbd className="rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground/80">
               {isMac ? "⌥ ⌘ Z" : "Alt + Ctrl + Z"}
+            </kbd>
+          </div>
+          <div className="flex items-center justify-between py-2">
+            <span className="text-muted-foreground">
+              {t("switchTabShortcut")}
+            </span>
+            <kbd className="rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground/80">
+              {isMac ? "⌘ 1/2/3 • ⌃ Tab" : "Ctrl + 1/2/3 • Ctrl + Tab"}
+            </kbd>
+          </div>
+          <div className="flex items-center justify-between py-2">
+            <span className="text-muted-foreground">
+              {t("navigateHistoryShortcut")}
+            </span>
+            <kbd className="rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground/80">
+              {isMac ? "⌘ [ / ] • ⌥ ← / →" : "Alt + ← / →"}
             </kbd>
           </div>
         </div>

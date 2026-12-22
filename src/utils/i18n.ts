@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
+import { desktop } from "../desktop/bridge"
 
 export type Language = "vi" | "en"
 
@@ -91,9 +92,12 @@ export const translations = {
     alwaysOnTopDesc:
       "Giữ bong bóng và bảng chat luôn nổi trên các ứng dụng khác.",
     shortcuts: "Phím tắt",
-    togglePanel: "Bật / Tắt bảng chat",
+    toggleBubblePanel: "Chuyển đổi bong bóng / bảng chat",
+    bossKeyHideAll: "Ẩn / Hiện toàn bộ (Boss Key)",
     openMessenger: "Mở Messenger",
     openZalo: "Mở Zalo",
+    switchTabShortcut: "Chuyển nhanh tab",
+    navigateHistoryShortcut: "Lùi / Tiến trang",
 
     // Performance Settings
     memoryModes: "Chế độ quản lý bộ nhớ",
@@ -188,27 +192,27 @@ export const translations = {
     openSettings: "Cài đặt",
     removeCustomTab: 'Bỏ tab "{name}"',
     collapsePanel: "Thu nhỏ bảng chat",
-    addNewTab: "Thêm tab mới",
-    maxOneTab: "Tối đa 1 tab tùy chỉnh",
     quickPresets: "Gợi ý nhanh:",
     entertainment: "Giải trí",
     chatAndAi: "Nhắn tin & AI",
-    tabName: "Tên tab",
-    tabNamePlaceholder: "VD: Telegram, ChatGPT, ...",
-    urlAddress: "Địa chỉ URL",
     cancel: "Hủy",
-    addTab: "Thêm tab",
-    removeTabTitle: 'Bỏ tab "{name}"?',
-    removeTabDesc:
-      "Tab này sẽ được gỡ khỏi thanh điều hướng. Bạn có thể thêm lại tab này hoặc một tab khác bất cứ lúc nào.",
-    confirmRemove: "Bỏ tab",
-    nameRequired: "Vui lòng nhập tên tab",
-    urlRequired: "Vui lòng nhập URL của trang web",
-    invalidUrl: "URL không hợp lệ. Ví dụ: https://web.telegram.org",
     pageFailed: "Không thể tải trang",
     pageFailedDesc: "Kiểm tra kết nối của bạn, sau đó tải lại.",
     switchTabQuickly: "Chuyển nhanh sang:",
-    switchCustomUrl: "Đổi URL khác...",
+    searchAndSwitchApp: "Tìm & đổi ứng dụng...",
+    searchApps: "Tìm & mở ứng dụng",
+    navBack: "Quay lại",
+    navForward: "Đi tiếp",
+    appSearchPlaceholder: "Tìm ứng dụng (YouTube, Spotify, ChatGPT...) hoặc URL",
+    appSearchHint: "Dùng phím mũi tên để chọn",
+    clearSearch: "Xóa tìm kiếm",
+    recentApps: "Mở gần đây",
+    categoryEntertainment: "Giải trí",
+    categoryAiProductivity: "AI & Công việc",
+    categoryChatSocial: "Nhắn tin & Mạng xã hội",
+    categoryDevTools: "Lập trình & Công cụ",
+    openDirectUrl: 'Mở trực tiếp "{url}"',
+    searchOnGoogle: 'Tìm "{query}" trên Google',
     removeThisTab: "Bỏ tab này",
     resizeHint:
       "Kéo cạnh hoặc góc để đổi kích thước (Nhấp đúp: chế độ rộng / thu gọn)",
@@ -313,9 +317,12 @@ export const translations = {
     alwaysOnTop: "Always on top",
     alwaysOnTopDesc: "Keep bubble and chat panel floating above other windows.",
     shortcuts: "Keyboard shortcuts",
-    togglePanel: "Toggle chat panel",
+    toggleBubblePanel: "Toggle bubble / chat panel",
+    bossKeyHideAll: "Hide / Show all (Boss Key)",
     openMessenger: "Open Messenger",
     openZalo: "Open Zalo",
+    switchTabShortcut: "Switch tab quickly",
+    navigateHistoryShortcut: "Back / Forward",
 
     // Performance Settings
     memoryModes: "Memory management",
@@ -410,27 +417,27 @@ export const translations = {
     openSettings: "Open settings",
     removeCustomTab: 'Remove tab "{name}"',
     collapsePanel: "Collapse panel",
-    addNewTab: "Add new tab",
-    maxOneTab: "Maximum 1 custom tab",
     quickPresets: "Quick presets:",
     entertainment: "Entertainment",
     chatAndAi: "Messaging & AI",
-    tabName: "Tab name",
-    tabNamePlaceholder: "e.g. Telegram, ChatGPT, ...",
-    urlAddress: "URL address",
     cancel: "Cancel",
-    addTab: "Add tab",
-    removeTabTitle: 'Remove tab "{name}"?',
-    removeTabDesc:
-      "This tab will be removed from navigation. You can add it or another tab back at any time.",
-    confirmRemove: "Remove tab",
-    nameRequired: "Please enter a tab name",
-    urlRequired: "Please enter a website URL",
-    invalidUrl: "Invalid URL. Example: https://web.telegram.org",
     pageFailed: "Page failed to load",
     pageFailedDesc: "Check your connection, then reload the provider.",
     switchTabQuickly: "Quick switch to:",
-    switchCustomUrl: "Change URL...",
+    searchAndSwitchApp: "Search & switch app...",
+    searchApps: "Search & open app",
+    navBack: "Back",
+    navForward: "Forward",
+    appSearchPlaceholder: "Search app (YouTube, Spotify, ChatGPT...) or URL",
+    appSearchHint: "Use arrow keys to select",
+    clearSearch: "Clear search",
+    recentApps: "Recent",
+    categoryEntertainment: "Entertainment",
+    categoryAiProductivity: "AI & Productivity",
+    categoryChatSocial: "Chat & Social",
+    categoryDevTools: "Dev & Tools",
+    openDirectUrl: 'Open "{url}" directly',
+    searchOnGoogle: 'Search "{query}" on Google',
     removeThisTab: "Remove tab",
     resizeHint:
       "Drag edges or corners to resize (Double-click: toggle wide / compact)",
@@ -460,6 +467,10 @@ export function useTranslation() {
   })
 
   useEffect(() => {
+    desktop()?.setLanguage?.(lang)
+  }, [lang])
+
+  useEffect(() => {
     const handler = (e: Event) => {
       const detail = (e as CustomEvent<Language>).detail
       if (detail === "en" || detail === "vi") setLang(detail)
@@ -468,21 +479,24 @@ export function useTranslation() {
     return () => window.removeEventListener("bubble:language", handler)
   }, [])
 
-  const t = (
-    key: TranslationKey,
-    params?: Record<string, string | number>,
-  ): string => {
-    let str: string =
-      (translations[lang] as any)?.[key] ||
-      (translations.en as any)?.[key] ||
-      key
-    if (params) {
-      Object.entries(params).forEach(([k, v]) => {
-        str = str.replace(new RegExp(`\\{${k}\\}`, "g"), String(v))
-      })
-    }
-    return str
-  }
+  const t = useCallback(
+    (
+      key: TranslationKey,
+      params?: Record<string, string | number>,
+    ): string => {
+      let str: string =
+        (translations[lang] as any)?.[key] ||
+        (translations.en as any)?.[key] ||
+        key
+      if (params) {
+        Object.entries(params).forEach(([k, v]) => {
+          str = str.replace(new RegExp(`\\{${k}\\}`, "g"), String(v))
+        })
+      }
+      return str
+    },
+    [lang],
+  )
 
   const setLanguage = (newLang: Language) => {
     setLang(newLang)

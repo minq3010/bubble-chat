@@ -1,13 +1,52 @@
-import { createElement, useCallback, useEffect, useRef } from "react"
+import {
+  createElement,
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+} from "react"
 import { desktop } from "../desktop/bridge"
 import {
   AD_BLOCK_CSS,
-  AD_BLOCK_SCRIPT,
+  MOUSE_NAV_SCRIPT,
   REALTIME_OBSERVER_SCRIPT,
   UNREAD_PROBE,
 } from "../desktop/webviewScripts"
 import { useWebviewZoom } from "../hooks/useWebviewZoom"
 import type { Provider } from "./ChatPanelParts"
+
+export type WebviewNavigationState = {
+  canGoBack: boolean
+  canGoForward: boolean
+}
+
+export type ChatWebViewHandle = {
+  goBack: () => void
+  goForward: () => void
+}
+
+type ElectronWebviewElement = HTMLElement & {
+  reload?: () => void
+  loadURL?: (targetUrl: string) => void
+  insertCSS?: (css: string) => Promise<string>
+  removeInsertedCSS?: (key: string) => Promise<void>
+  executeJavaScript?: (code: string) => Promise<unknown>
+  canGoBack?: () => boolean
+  canGoForward?: () => boolean
+  goBack?: () => void
+  goForward?: () => void
+}
+
+type ChatWebViewProps = {
+  provider: Provider
+  url: string
+  onStateChange: (state: "ready" | "failed") => void
+  onNavigationStateChange?: (state: WebviewNavigationState) => void
+  active: boolean
+  resizeToken: string
+  reloadToken?: number
+}
 
 function cleanBidi(text: string): string {
   return String(text || "")
@@ -109,78 +148,146 @@ function resolveNotificationTitleAndBody(
   }
 }
 
-export default function ChatWebView({
-  provider,
-  url,
-  onStateChange,
-  active,
-  resizeToken,
-  reloadToken,
-}: {
-  provider: Provider
-  url: string
-  onStateChange: (state: "ready" | "failed") => void
-  active: boolean
-  resizeToken: string
-  reloadToken?: number
-}) {
-  const viewRef = useRef<HTMLElement>(null)
-  const prevReloadTokenRef = useRef(reloadToken)
+const ChatWebView = forwardRef<ChatWebViewHandle, ChatWebViewProps>(
+  function ChatWebView(
+    {
+      provider,
+      url,
+      onStateChange,
+      onNavigationStateChange,
+      active,
+      resizeToken,
+      reloadToken,
+    },
+    ref,
+  ) {
+    const viewRef = useRef<ElectronWebviewElement>(null)
+    const prevReloadTokenRef = useRef(reloadToken)
+    const cssKeyRef = useRef<string | null>(null)
+    const cssSyncPromiseRef = useRef<Promise<void>>(Promise.resolve())
 
-  useEffect(() => {
-    if (reloadToken && reloadToken !== prevReloadTokenRef.current) {
-      prevReloadTokenRef.current = reloadToken
-      const view = viewRef.current as HTMLElement & {
-        reload?: () => void
-        loadURL?: (targetUrl: string) => void
-      } | null
-      if (view && typeof view.reload === "function") {
-        try {
-          view.reload()
-        } catch {
-          if (typeof view.loadURL === "function" && url) {
-            try {
-              view.loadURL(url)
-            } catch {}
+    const readNavigationState = useCallback((): WebviewNavigationState => {
+      const view = viewRef.current
+      if (!view) return { canGoBack: false, canGoForward: false }
+      try {
+        return {
+          canGoBack:
+            typeof view.canGoBack === "function" ? view.canGoBack() : false,
+          canGoForward:
+            typeof view.canGoForward === "function"
+              ? view.canGoForward()
+              : false,
+        }
+      } catch {
+        return { canGoBack: false, canGoForward: false }
+      }
+    }, [])
+
+    const emitNavigationState = useCallback(() => {
+      onNavigationStateChange?.(readNavigationState())
+    }, [onNavigationStateChange, readNavigationState])
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        goBack: () => {
+          const view = viewRef.current
+          if (view && typeof view.canGoBack === "function" && view.canGoBack()) {
+            view.goBack?.()
+          }
+        },
+        goForward: () => {
+          const view = viewRef.current
+          if (
+            view &&
+            typeof view.canGoForward === "function" &&
+            view.canGoForward()
+          ) {
+            view.goForward?.()
+          }
+        },
+      }),
+      [],
+    )
+
+    useEffect(() => {
+      if (reloadToken && reloadToken !== prevReloadTokenRef.current) {
+        prevReloadTokenRef.current = reloadToken
+        const view = viewRef.current
+        if (view && typeof view.reload === "function") {
+          try {
+            view.reload()
+          } catch {
+            if (typeof view.loadURL === "function" && url) {
+              try {
+                view.loadURL(url)
+              } catch {}
+            }
           }
         }
       }
-    }
-  }, [reloadToken, url])
+    }, [reloadToken, url])
 
-  const {
-    zoomBadgeVisible,
-    formattedZoomPercent,
-    bindWebview,
-    triggerGuestResize,
-  } = useWebviewZoom(provider)
+    const {
+      zoomBadgeVisible,
+      formattedZoomPercent,
+      bindWebview,
+      triggerGuestResize,
+    } = useWebviewZoom(provider)
 
-  const applyAdBlock = useCallback(() => {
-    if (localStorage.getItem("bubble.adBlock") === "false") return
-    const view = viewRef.current as HTMLElement & {
-      insertCSS?: (css: string) => Promise<unknown>
-      executeJavaScript?: (code: string) => Promise<unknown>
-    } | null
-    if (!view) return
-    try {
-      if (typeof view.insertCSS === "function") {
-        void view.insertCSS(AD_BLOCK_CSS).catch(() => {})
+    const syncAdBlockCss = useCallback((enabled: boolean, resetKey = false) => {
+      cssSyncPromiseRef.current = cssSyncPromiseRef.current
+        .catch(() => {})
+        .then(async () => {
+          const view = viewRef.current
+          if (!view) return
+          if (resetKey) {
+            cssKeyRef.current = null
+          }
+          try {
+            if (!enabled) {
+              if (cssKeyRef.current && typeof view.removeInsertedCSS === "function") {
+                await view.removeInsertedCSS(cssKeyRef.current).catch(() => {})
+                cssKeyRef.current = null
+              }
+              return
+            }
+            if (cssKeyRef.current) return
+            if (typeof view.insertCSS === "function") {
+              const key = await view.insertCSS(AD_BLOCK_CSS).catch(() => "")
+              if (typeof key === "string" && key) {
+                cssKeyRef.current = key
+              }
+            }
+          } catch {}
+        })
+      return cssSyncPromiseRef.current
+    }, [])
+
+    const applyAdBlock = useCallback(() => {
+      const enabled = localStorage.getItem("bubble.adBlock") !== "false"
+      void syncAdBlockCss(enabled)
+    }, [syncAdBlockCss])
+
+    const injectScript = useCallback((script: string) => {
+      const view = viewRef.current
+      if (!view || typeof view.executeJavaScript !== "function") return
+      try {
+        void view.executeJavaScript(script).catch(() => {})
+      } catch {}
+    }, [])
+
+    useEffect(() => {
+      const offAdBlock = desktop()?.onAdBlockChange?.((enabled) => {
+        try {
+          localStorage.setItem("bubble.adBlock", String(enabled))
+        } catch {}
+        void syncAdBlockCss(enabled)
+      })
+      return () => {
+        offAdBlock?.()
       }
-      if (typeof view.executeJavaScript === "function") {
-        void view.executeJavaScript(AD_BLOCK_SCRIPT).catch(() => {})
-      }
-    } catch {}
-  }, [])
-
-  const injectObserver = useCallback(() => {
-    const view = viewRef.current as HTMLElement & {
-      executeJavaScript?: (code: string) => Promise<unknown>
-    } | null
-    if (!view || typeof view.executeJavaScript !== "function") return
-    try {
-      void view.executeJavaScript(REALTIME_OBSERVER_SCRIPT).catch(() => {})
-    } catch {}
-  }, [])
+    }, [syncAdBlockCss])
 
   const lastNotifTimeRef = useRef(0)
   const prevUnreadRef = useRef(0)
@@ -333,14 +440,31 @@ export default function ChatWebView({
 
     const onDomReady = () => {
       applyAdBlock()
-      injectObserver()
+      injectScript(MOUSE_NAV_SCRIPT)
+      injectScript(REALTIME_OBSERVER_SCRIPT)
+      emitNavigationState()
       pollUnread()
+    }
+
+    const onDidNavigate = () => {
+      const enabled = localStorage.getItem("bubble.adBlock") !== "false"
+      void syncAdBlockCss(enabled, true)
+      injectScript(MOUSE_NAV_SCRIPT)
+      emitNavigationState()
+    }
+
+    const onDidNavigateInPage = () => {
+      applyAdBlock()
+      injectScript(MOUSE_NAV_SCRIPT)
+      emitNavigationState()
     }
 
     const finish = () => {
       onStateChange("ready")
       triggerGuestResize()
-      injectObserver()
+      injectScript(MOUSE_NAV_SCRIPT)
+      injectScript(REALTIME_OBSERVER_SCRIPT)
+      emitNavigationState()
       pollUnread()
     }
     const fail = () => {
@@ -353,8 +477,8 @@ export default function ChatWebView({
     view.addEventListener("did-fail-load", fail)
     view.addEventListener("page-title-updated", handleTitleUpdated)
     view.addEventListener("console-message", handleConsoleMessage)
-    view.addEventListener("did-navigate", applyAdBlock)
-    view.addEventListener("did-navigate-in-page", applyAdBlock)
+    view.addEventListener("did-navigate", onDidNavigate)
+    view.addEventListener("did-navigate-in-page", onDidNavigateInPage)
 
     return () => {
       view.removeEventListener("dom-ready", onDomReady)
@@ -362,8 +486,8 @@ export default function ChatWebView({
       view.removeEventListener("did-fail-load", fail)
       view.removeEventListener("page-title-updated", handleTitleUpdated)
       view.removeEventListener("console-message", handleConsoleMessage)
-      view.removeEventListener("did-navigate", applyAdBlock)
-      view.removeEventListener("did-navigate-in-page", applyAdBlock)
+      view.removeEventListener("did-navigate", onDidNavigate)
+      view.removeEventListener("did-navigate-in-page", onDidNavigateInPage)
     }
   }, [
     onStateChange,
@@ -372,7 +496,10 @@ export default function ChatWebView({
     triggerGuestResize,
     pollUnread,
     applyAdBlock,
-    injectObserver,
+    syncAdBlockCss,
+    injectScript,
+    emitNavigationState,
+    handleReportUnread,
   ])
 
   useEffect(() => {
@@ -411,4 +538,6 @@ export default function ChatWebView({
       )}
     </div>
   )
-}
+})
+
+export default ChatWebView

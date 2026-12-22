@@ -30,11 +30,9 @@ const {
   getDirectorySize,
   invalidateDirectorySize,
 } = require("./storage-utils.cjs")
+const { createAdBlockManager } = require("./adblock-manager.cjs")
+const { showWebContextMenu } = require("./context-menu.cjs")
 const releaseConfig = require("./release-config.json")
-const {
-  ElectronBlocker,
-  parseFilters,
-} = require("@ghostery/adblocker-electron")
 const ENABLE_TOTP = app.isPackaged
   ? releaseConfig.totp === true
   : process.env.BUBBLE_ENABLE_TOTP === "true"
@@ -91,6 +89,9 @@ let closeOnBlur = true
 let showBubbleOnStartup = true
 let rememberPosition = true
 let snapToEdge = true
+let adBlockEnabled = true
+let appLanguage = "vi"
+let isStealthHidden = false
 let panelShowTimestamp = 0
 let lastPanelBlurHide = 0
 let panelWasVisibleBeforeDrag = false
@@ -419,6 +420,8 @@ closeOnBlur = savedSettings.closeOnBlur !== false
 showBubbleOnStartup = savedSettings.showBubbleOnStartup !== false
 rememberPosition = savedSettings.rememberPosition !== false
 snapToEdge = savedSettings.snapToEdge !== false
+adBlockEnabled = savedSettings.adBlock !== false
+appLanguage = savedSettings.language === "en" ? "en" : "vi"
 let alwaysOnTop = savedSettings.alwaysOnTop !== false
 let customPanelSize = savedSettings.panelSize || null
 let customStorageThresholdMB =
@@ -879,14 +882,46 @@ function createPanel() {
     },
   })
   panelWin.setAlwaysOnTop(alwaysOnTop, "screen-saver")
+  attachShortcutInterceptor(panelWin.webContents, false)
+  panelWin.on("app-command", (_event, command) => {
+    if (command === "browser-backward") {
+      panelWin?.webContents.send("panel:shortcut", { action: "nav-back" })
+    } else if (command === "browser-forward") {
+      panelWin?.webContents.send("panel:shortcut", { action: "nav-forward" })
+    }
+  })
+  panelWin.on("swipe", (_event, direction) => {
+    if (direction === "left") {
+      panelWin?.webContents.send("panel:shortcut", { action: "nav-back" })
+    } else if (direction === "right") {
+      panelWin?.webContents.send("panel:shortcut", { action: "nav-forward" })
+    }
+  })
+  const openWebContextMenu = (target, params, includeNavigation) => {
+    void showWebContextMenu({
+      target,
+      params,
+      popupWindow: panelWin,
+      includeNavigation,
+      lang: appLanguage,
+      Menu,
+      clipboard,
+      nativeImage,
+      shell,
+      app,
+      onDownloadComplete: (info) =>
+        panelWin?.webContents.send("storage:downloadComplete", info),
+    })
+  }
   panelWin.webContents.on("context-menu", (event, params) => {
     event.preventDefault()
-    showWebContextMenu(panelWin.webContents, params, panelWin, false)
+    openWebContextMenu(panelWin.webContents, params, false)
   })
   panelWin.webContents.on("did-attach-webview", (_event, guestContents) => {
+    attachShortcutInterceptor(guestContents, true)
     guestContents.on("context-menu", (event, params) => {
       event.preventDefault()
-      showWebContextMenu(guestContents, params, panelWin, true)
+      openWebContextMenu(guestContents, params, true)
     })
   })
   loadRoute(panelWin, "panel")
@@ -966,6 +1001,7 @@ function createToastWindow() {
 }
 
 function showBubbleToast(data) {
+  if (isStealthHidden) return
   if (!bubbleWin || bubbleWin.isDestroyed() || !bubbleWin.isVisible()) return
   if (!data || !data.provider) return
 
@@ -1099,9 +1135,28 @@ function positionPanelNearBubble() {
   panelWin.setBounds({ x: Math.round(px), y: Math.round(py), width, height })
 }
 
-function togglePanel() {
+function ensureBubbleVisible() {
+  if (!bubbleWin || bubbleWin.isDestroyed()) {
+    createBubble()
+  } else if (!bubbleWin.isVisible()) {
+    bubbleWin.show()
+    restoreBubbleIfOffscreen()
+    bubbleWin.moveTop()
+  }
+}
+
+function toggleBubblePanelMode() {
   if (Date.now() - lastPanelBlurHide < 350) return
-  if (!panelWin) createPanel()
+  if (!panelWin || panelWin.isDestroyed()) createPanel()
+  if (isStealthHidden || !bubbleWin || bubbleWin.isDestroyed() || !bubbleWin.isVisible()) {
+    isStealthHidden = false
+    ensureBubbleVisible()
+    positionPanelNearBubble()
+    panelShowTimestamp = Date.now()
+    panelWin.show()
+    panelWin.focus()
+    return
+  }
   if (panelWin.isVisible()) {
     panelWin.hide()
   } else {
@@ -1110,6 +1165,79 @@ function togglePanel() {
     panelWin.show()
     panelWin.focus()
   }
+}
+
+function toggleStealthMode() {
+  if (!isStealthHidden) {
+    isStealthHidden = true
+    hideBubbleToast()
+    if (panelWin && !panelWin.isDestroyed() && panelWin.isVisible()) {
+      panelWin.hide()
+    }
+    if (bubbleWin && !bubbleWin.isDestroyed() && bubbleWin.isVisible()) {
+      bubbleWin.hide()
+    }
+  } else {
+    isStealthHidden = false
+    ensureBubbleVisible()
+  }
+}
+
+function attachShortcutInterceptor(webContents, isGuest) {
+  if (!webContents || webContents.isDestroyed()) return
+  webContents.on("before-input-event", (event, input) => {
+    if (input.type !== "keyDown") return
+    const isMac = process.platform === "darwin"
+    const primaryMod = isMac ? input.meta : input.control
+
+    if (
+      primaryMod &&
+      !input.alt &&
+      !input.shift &&
+      ["1", "2", "3"].includes(input.key)
+    ) {
+      event.preventDefault()
+      panelWin?.webContents.send("panel:shortcut", {
+        action: "switch-tab",
+        index: Number(input.key) - 1,
+      })
+      return
+    }
+
+    if (input.control && !input.meta && !input.alt && input.key === "Tab") {
+      event.preventDefault()
+      panelWin?.webContents.send("panel:shortcut", {
+        action: "switch-tab",
+        delta: input.shift ? -1 : 1,
+      })
+      return
+    }
+
+    const isBack =
+      (input.alt && !input.control && !input.meta && input.key === "ArrowLeft") ||
+      (isMac && input.meta && !input.control && !input.alt && input.key === "[")
+    if (isBack) {
+      event.preventDefault()
+      if (isGuest && webContents.canGoBack()) {
+        webContents.goBack()
+      } else {
+        panelWin?.webContents.send("panel:shortcut", { action: "nav-back" })
+      }
+      return
+    }
+
+    const isForward =
+      (input.alt && !input.control && !input.meta && input.key === "ArrowRight") ||
+      (isMac && input.meta && !input.control && !input.alt && input.key === "]")
+    if (isForward) {
+      event.preventDefault()
+      if (isGuest && webContents.canGoForward()) {
+        webContents.goForward()
+      } else {
+        panelWin?.webContents.send("panel:shortcut", { action: "nav-forward" })
+      }
+    }
+  })
 }
 
 /** Snap the bubble to the nearest vertical edge of its current display. */
@@ -1182,24 +1310,16 @@ function buildTray() {
   tray.setToolTip("Bubble Chat — Messenger + Zalo")
   const menu = Menu.buildFromTemplate([
     {
-      label: "Show Bubble",
-      click: () => {
-        if (!bubbleWin || bubbleWin.isDestroyed()) {
-          createBubble()
-        } else {
-          bubbleWin.show()
-          restoreBubbleIfOffscreen()
-          bubbleWin.moveTop()
-        }
-      },
+      label: "Toggle Bubble / Panel",
+      click: () => toggleBubblePanelMode(),
+    },
+    {
+      label: "Hide / Show All (Boss Key)",
+      click: () => toggleStealthMode(),
     },
     {
       label: "Reset Bubble Position",
       click: () => resetBubblePosition(),
-    },
-    {
-      label: "Toggle Panel",
-      click: () => togglePanel(),
     },
     { type: "separator" },
     { label: "Messenger", click: () => openProvider("messenger") },
@@ -1227,13 +1347,7 @@ function buildTray() {
     { label: "Quit Bubble Chat", click: () => app.quit() },
   ])
   tray.setContextMenu(menu)
-  tray.on("click", () => {
-    if (bubbleWin && !bubbleWin.isDestroyed() && !bubbleWin.isVisible()) {
-      bubbleWin.show()
-      bubbleWin.moveTop()
-    }
-    togglePanel()
-  })
+  tray.on("click", () => toggleBubblePanelMode())
 }
 
 function showBubbleContextMenu() {
@@ -1243,80 +1357,17 @@ function showBubbleContextMenu() {
     { label: "Open Zalo", click: () => openProvider("zalo") },
     { type: "separator" },
     { label: "Reset Bubble Position", click: () => resetBubblePosition() },
-    { label: "Hide bubble", click: () => bubbleWin?.hide() },
+    { label: "Hide All (Boss Key)", click: () => toggleStealthMode() },
     { label: "Settings…", click: () => openProvider("settings") },
     { type: "separator" },
     { label: "Quit Bubble Chat", click: () => app.quit() },
   ]).popup({ window: bubbleWin })
 }
 
-function showWebContextMenu(target, params, popupWindow, includeNavigation) {
-  if (!target || target.isDestroyed() || !popupWindow) return
-  const items = []
-  const openableUrl = (value) =>
-    typeof value === "string" && /^https?:\/\//i.test(value)
-
-  if (includeNavigation) {
-    items.push(
-      {
-        label: "Back",
-        enabled: target.canGoBack(),
-        click: () => target.goBack(),
-      },
-      {
-        label: "Forward",
-        enabled: target.canGoForward(),
-        click: () => target.goForward(),
-      },
-      { label: "Reload", click: () => target.reload() },
-      {
-        label: "Inspect Element",
-        click: () => {
-          target.inspectElement(params.x, params.y)
-          if (!target.isDevToolsOpened()) target.openDevTools()
-        },
-      },
-      { type: "separator" },
-    )
-  }
-
-  if (openableUrl(params?.linkURL)) {
-    items.push({
-      label: "Open link in browser",
-      click: () => shell.openExternal(params.linkURL),
-    })
-  }
-
-  if (params?.mediaType === "image" && openableUrl(params.srcURL)) {
-    items.push({
-      label: "Download image",
-      click: () => target.downloadURL(params.srcURL),
-    })
-  }
-
-  if (params?.isEditable) {
-    items.push(
-      { label: "Undo", click: () => target.undo() },
-      { label: "Redo", click: () => target.redo() },
-      { type: "separator" },
-      { label: "Cut", click: () => target.cut() },
-      { label: "Copy", click: () => target.copy() },
-      { label: "Paste", click: () => target.paste() },
-      { label: "Select all", click: () => target.selectAll() },
-    )
-  } else if (params?.selectionText) {
-    items.push({ label: "Copy", click: () => target.copy() })
-  }
-
-  if (items.length === 0) {
-    items.push({ label: "Select all", click: () => target.selectAll() })
-  }
-
-  Menu.buildFromTemplate(items).popup({ window: popupWindow })
-}
-
 function openProvider(which) {
   if (!["messenger", "zalo", "custom", "settings"].includes(which)) return
+  isStealthHidden = false
+  ensureBubbleVisible()
   hideBubbleToast()
   lastReportedActiveProvider = which
   if (!panelWin) createPanel()
@@ -1344,7 +1395,10 @@ function setPerformanceMode(mode) {
 
 function registerShortcuts() {
   globalShortcut.register("Alt+CommandOrControl+B", () => {
-    bubbleWin?.isVisible() ? bubbleWin.hide() : bubbleWin?.show()
+    toggleBubblePanelMode()
+  })
+  globalShortcut.register("Alt+CommandOrControl+H", () => {
+    toggleStealthMode()
   })
   globalShortcut.register("Alt+CommandOrControl+M", () =>
     openProvider("messenger"),
@@ -1405,7 +1459,7 @@ ipcMain.on("bubble:click", () => {
   hideBubbleToast()
   stopDrag()
   isDragging = false
-  togglePanel()
+  toggleBubblePanelMode()
 })
 ipcMain.on("panel:collapse", () => panelWin?.hide())
 ipcMain.on("panel:resetPosition", () => {
@@ -1456,15 +1510,14 @@ ipcMain.on("open:external", (_e, url) => {
   }
 })
 ipcMain.on("bubble:show", () => {
-  if (!bubbleWin || bubbleWin.isDestroyed()) {
-    createBubble()
-  } else {
-    bubbleWin.show()
-    bubbleWin.moveTop()
-  }
+  isStealthHidden = false
+  ensureBubbleVisible()
 })
 ipcMain.on("bubble:hide", () => bubbleWin?.hide())
-ipcMain.on("bubble:resetPosition", resetBubblePosition)
+ipcMain.on("bubble:resetPosition", () => {
+  isStealthHidden = false
+  resetBubblePosition()
+})
 ipcMain.on("bubble:contextMenu", showBubbleContextMenu)
 ipcMain.on("provider:open", (_e, which) => openProvider(which))
 ipcMain.on("app:quit", () => app.quit())
@@ -1497,6 +1550,18 @@ ipcMain.on("settings:rememberPosition", (_e, enabled) => {
 ipcMain.on("settings:snapToEdge", (_e, enabled) => {
   snapToEdge = Boolean(enabled)
   writeState({ snapToEdge })
+})
+ipcMain.on("settings:adBlock", async (_e, enabled) => {
+  adBlockEnabled = Boolean(enabled)
+  writeState({ adBlock: adBlockEnabled })
+  const applied = await adBlockManager.setEnabled(adBlockEnabled)
+  if (panelWin && !panelWin.isDestroyed()) {
+    panelWin.webContents.send("settings:adBlock", applied)
+  }
+})
+ipcMain.on("settings:language", (_e, lang) => {
+  appLanguage = lang === "en" ? "en" : "vi"
+  writeState({ language: appLanguage })
 })
 function cleanBidi(text) {
   return String(text || "")
@@ -1703,6 +1768,8 @@ ipcMain.handle("settings:get", () => {
         : state.bubblePosition || null,
     bubbleNotification: state.bubbleNotification !== false,
     bubbleShowMessagePreview: state.bubbleShowMessagePreview !== false,
+    adBlock: adBlockEnabled,
+    language: appLanguage,
     customStorageThresholdMB,
   }
 })
@@ -1914,63 +1981,15 @@ ipcMain.handle("update:openDownload", async () => {
   await shell.openExternal(url)
 })
 
-let adBlocker = null
-
-async function initAdBlocker() {
-  try {
-    const cacheDir = path.join(app.getPath("userData"), "adblocker")
-    if (!fs.existsSync(cacheDir)) {
-      fs.mkdirSync(cacheDir, { recursive: true })
-    }
-    const cachePath = path.join(cacheDir, "engine.bin")
-    adBlocker = await ElectronBlocker.fromPrebuiltAdsAndTracking(fetch, {
-      path: cachePath,
-      read: fs.promises.readFile,
-      write: fs.promises.writeFile,
-    })
-    // Disable cosmetic scriptlets: Ghostery's prebuilt scriptlets declare JSONPath in global scope
-    // causing Uncaught SyntaxError and RangeError: Maximum call stack size exceeded in YouTube's Polymer SPA.
-    // Network ad blocking remains 100% active.
-    adBlocker.config.loadCosmeticFilters = false
-
-    const EXTRA_AD_RULES = [
-      "||spclient.wg.spotify.com/ads",
-      "||spclient.wg.spotify.com/ad-logic",
-    ].join("\n")
-
-    try {
-      const parsedExtra = parseFilters(EXTRA_AD_RULES)
-      adBlocker.update({ newNetworkFilters: parsedExtra.networkFilters })
-    } catch {}
-
-    const targetSessions = [
-      session.defaultSession,
-      session.fromPartition("persist:messenger"),
-      session.fromPartition("persist:zalo"),
-      session.fromPartition("persist:custom"),
-    ]
-
-    for (const ses of targetSessions) {
-      if (ses && !adBlocker.isBlockingEnabled(ses)) {
-        adBlocker.enableBlockingInSession(ses)
-      }
-    }
-  } catch (err) {
-    console.warn("[AdBlocker] Ghostery adblocker initialization warning:", err)
-  }
-}
+const adBlockManager = createAdBlockManager({ app, session, fs, path })
 
 app.on("session-created", (ses) => {
-  if (adBlocker && !adBlocker.isBlockingEnabled(ses)) {
-    try {
-      adBlocker.enableBlockingInSession(ses)
-    } catch {}
-  }
+  adBlockManager.attachToNewSession(ses)
 })
 
 app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return
-  await initAdBlocker()
+  await adBlockManager.init(adBlockEnabled)
   if (app.isPackaged && components) {
     try {
       await components.whenReady([components.WIDEVINE_CDM_ID])
